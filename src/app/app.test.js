@@ -1,4 +1,6 @@
 const http = require('http');
+const os = require('os');
+const path = require('path');
 const express = require('express');
 
 const { Blockchain } = require('../blockchain');
@@ -21,6 +23,7 @@ function get(path) {
 }
 
 beforeAll((done) => {
+    process.env.DOMAINS_FILE = path.join(os.tmpdir(), `blast-domains-${process.pid}.json`);
     blockchain = new Blockchain();
     blockchain.minePendingTransactions('0x' + '11'.repeat(20));
     blockchain.minePendingTransactions('0x' + '11'.repeat(20));

@@ -10,7 +10,8 @@ const DOMAIN_COST = {
 };
 
 class DomainRegistry {
-    constructor() {
+    constructor(domainsFile = path.join(__dirname, '../../data/domains.json')) {
+        this.domainsFile = domainsFile;
         this.domains = new Map();
         this.bids = new Map();
         this.resolutions = new Map();
@@ -18,9 +19,8 @@ class DomainRegistry {
     }
 
     loadDomains() {
-        const domainsFile = path.join(__dirname, '../../data/domains.json');
-        if (fs.existsSync(domainsFile)) {
-            const data = JSON.parse(fs.readFileSync(domainsFile, 'utf8'));
+        if (fs.existsSync(this.domainsFile)) {
+            const data = JSON.parse(fs.readFileSync(this.domainsFile, 'utf8'));
             data.domains.forEach(d => this.domains.set(d.name, d));
         }
     }

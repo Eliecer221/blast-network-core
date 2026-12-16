@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const { isValidAddress, TOKENOMICS } = require('../blockchain');
 const { DomainRegistry } = require('../domains/registry');
@@ -6,14 +8,21 @@ const { DomainRegistry } = require('../domains/registry');
 function createAppApi({ blockchain }) {
     const router = express.Router();
 
+    const domainsFile = process.env.DOMAINS_FILE || path.join(__dirname, '../../data/domains.json');
     let registry = null;
+    let loadedAt = -1;
+
+    // El registro vive en disco: se recarga cuando cambia para no servir una
+    // lista vieja si los dominios se registraron desde otro proceso.
     function domains() {
-        if (!registry) {
-            try {
-                registry = new DomainRegistry();
-            } catch (error) {
-                registry = null;
+        try {
+            const stamp = fs.existsSync(domainsFile) ? fs.statSync(domainsFile).mtimeMs : 0;
+            if (!registry || stamp !== loadedAt) {
+                registry = new DomainRegistry(domainsFile);
+                loadedAt = stamp;
             }
+        } catch (error) {
+            registry = registry || null;
         }
         return registry;
     }

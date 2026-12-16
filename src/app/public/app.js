@@ -25,6 +25,18 @@ function short(hex, size = 4) {
     return `${hex.slice(0, 2 + size)}…${hex.slice(-size)}`;
 }
 
+function duration(seconds) {
+    if (seconds < 60) return `${seconds}s`;
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+    return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+}
+
+function blastToWei(amount) {
+    const [whole, fraction = ''] = String(amount).split('.');
+    const decimals = (fraction + '0'.repeat(18)).slice(0, 18);
+    return BigInt(whole || '0') * 10n ** 18n + BigInt(decimals || '0');
+}
+
 function ago(timestamp) {
     const seconds = Math.max(0, Math.round((Date.now() - timestamp) / 1000));
     if (seconds < 60) return `hace ${seconds}s`;
@@ -73,15 +85,25 @@ function renderStatus(status) {
 
     setText('net-height', `#${status.height.toLocaleString('es-ES')}`);
     setText('net-peers', String(status.peers));
-    setText('net-uptime', `${Math.floor(status.uptime / 60)}m`);
+    setText('net-uptime', duration(status.uptime));
     setText('net-mempool', String(status.pending));
     setText('net-chainid', String(status.chainId));
     setText('wallet-network', `BLAST (${status.chainId})`);
 
+    setBadge(true);
+}
+
+function setBadge(online) {
     const badge = document.getElementById('badge-status');
     const dot = document.getElementById('badge-dot');
-    badge.classList.toggle('bg-success-container', true);
-    dot.classList.toggle('bg-success', true);
+
+    badge.classList.toggle('bg-success-container', online);
+    badge.classList.toggle('text-on-success-container', online);
+    badge.classList.toggle('bg-light-error-container', !online);
+    badge.classList.toggle('text-light-on-error-container', !online);
+    dot.classList.toggle('bg-success', online);
+    dot.classList.toggle('bg-light-error', !online);
+    setText('badge-text', online ? 'Activa' : 'Sin conexión');
 }
 
 function renderBlocks(blocks) {
@@ -104,7 +126,7 @@ function renderBlocks(blocks) {
         </li>
     `).join('');
 
-    setText('blocks-updated', ago(Date.now()));
+    setText('blocks-updated', new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
 }
 
 async function refresh() {
@@ -114,10 +136,7 @@ async function refresh() {
         renderBlocks(blocks);
         if (state.account) await refreshAccount();
     } catch (error) {
-        const badge = document.getElementById('badge-status');
-        badge.classList.remove('bg-success-container');
-        badge.classList.add('bg-light-error-container');
-        setText('badge-status', 'Sin conexión');
+        setBadge(false);
     }
 }
 
@@ -189,7 +208,7 @@ async function sendTransaction(event) {
 
     try {
         status.textContent = 'Esperando firma…';
-        const value = '0x' + BigInt(Math.round(amount * 1e6)).toString(16) + '000000000000';
+        const value = '0x' + blastToWei(amount).toString(16);
 
         const hash = await window.ethereum.request({
             method: 'eth_sendTransaction',
@@ -223,6 +242,18 @@ async function waitForReceipt(hash, timeoutMs = 30000) {
 
 async function runSearch(event) {
     if (event) event.preventDefault();
+
+    try {
+        await search();
+    } catch (error) {
+        document.getElementById('search-result-box').hidden = false;
+        setText('search-result-title', document.getElementById('search-input').value);
+        setText('search-result-desc', 'No se pudo consultar. ¿Sigue el nodo en marcha?');
+        setText('search-result-badge', 'Error');
+    }
+}
+
+async function search() {
 
     const query = document.getElementById('search-input').value.trim();
     const box = document.getElementById('search-result-box');
