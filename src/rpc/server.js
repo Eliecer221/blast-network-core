@@ -155,6 +155,9 @@ function fromWeiToBlast(value) {
     return Number(text) / 1e18;
 }
 
+// Render termina el TLS en su proxy: sin esto req.protocol siempre seria http.
+app.set('trust proxy', 1);
+
 app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
 app.use(cors());
 app.use(express.json());

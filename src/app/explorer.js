@@ -68,7 +68,7 @@ function page(title, body) {
 </style>
 </head>
 <body>
-<header><a href="/explorer">BLAST Network<span>explorador</span></a></header>
+<header><a href="/explorer">BLAST Network</a></header>
 <main>${body}</main>
 </body>
 </html>`;
