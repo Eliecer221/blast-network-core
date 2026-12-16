@@ -347,6 +347,29 @@
           Conectar con MetaMask
         </button>
 
+        <div id="wallet-help" hidden class="bg-light-surface-container-low border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-2">
+          <p class="font-body text-body-md text-light-on-surface">
+            Sin billetera en este navegador. En el móvil abre esta app dentro de MetaMask: allí sí aparece la ventana para confirmar la conexión.
+          </p>
+          <a id="wallet-deeplink" href="#" class="w-full py-2.5 rounded-md bg-light-primary text-light-on-primary font-body text-label-lg flex items-center justify-center gap-2">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">open_in_new</span>
+            Abrir esta app en MetaMask
+          </a>
+          <a href="https://metamask.io/download/" target="_blank" rel="noopener" class="text-center font-body text-label-lg text-light-primary underline">
+            Instalar MetaMask
+          </a>
+          <dl class="grid grid-cols-2 gap-x-3 gap-y-1 pt-2 border-t border-light-outline-variant">
+            <dt class="font-body text-body-sm text-light-on-surface-variant">Red</dt>
+            <dd class="font-body text-body-sm text-light-on-surface">BLAST Network</dd>
+            <dt class="font-body text-body-sm text-light-on-surface-variant">Chain ID</dt>
+            <dd class="font-mono text-mono-sm text-light-on-surface">8888</dd>
+            <dt class="font-body text-body-sm text-light-on-surface-variant">Símbolo</dt>
+            <dd class="font-mono text-mono-sm text-light-on-surface">BLAST</dd>
+            <dt class="font-body text-body-sm text-light-on-surface-variant">RPC</dt>
+            <dd id="wallet-rpc" class="font-mono text-mono-sm text-light-on-surface break-all">—</dd>
+          </dl>
+        </div>
+
         <form id="send-form" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-3">
           <h2 class="font-headline text-title-md text-light-on-surface">Enviar BLAST</h2>
           <label class="flex flex-col gap-1">

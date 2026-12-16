@@ -153,14 +153,39 @@ async function refreshAccount() {
     }
 }
 
+function metamaskDeepLink() {
+    const { host, pathname } = window.location;
+    return `https://metamask.app.link/dapp/${host}${pathname}`;
+}
+
+function showWalletHelp() {
+    const help = document.getElementById('wallet-help');
+    document.getElementById('wallet-deeplink').href = metamaskDeepLink();
+    setText('wallet-rpc', window.location.origin);
+    help.hidden = false;
+}
+
 async function connectWallet() {
+    const status = document.getElementById('send-status');
+
     if (!window.ethereum) {
-        setText('send-status', 'No hay ninguna wallet en este navegador. Instala MetaMask.');
+        status.textContent = 'Abre esta app dentro de MetaMask para conectar.';
+        showWalletHelp();
         return;
     }
 
-    const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+    let accounts;
+    try {
+        accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+    } catch (error) {
+        status.textContent = error && error.code === 4001
+            ? 'Cancelaste la conexión en MetaMask.'
+            : 'MetaMask no completó la conexión. Inténtalo otra vez.';
+        return;
+    }
+
     state.account = accounts[0];
+    document.getElementById('wallet-help').hidden = true;
 
     const chainId = await window.ethereum.request({ method: 'eth_chainId' });
     if (chainId !== CHAIN_ID_HEX) {
