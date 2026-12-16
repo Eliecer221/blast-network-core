@@ -115,6 +115,45 @@ app.get('/', (req, res) => {
     });
 });
 
+// Formato Prometheus: lo que necesita cualquier panel o alerta.
+app.get('/metrics', (req, res) => {
+    const info = blockchain.getTokenomics();
+    const memory = process.memoryUsage();
+
+    const lines = [
+        '# HELP blast_block_height Altura del último bloque',
+        '# TYPE blast_block_height gauge',
+        `blast_block_height ${blockchain.getHeight()}`,
+        '# HELP blast_supply_total Suministro en circulación',
+        '# TYPE blast_supply_total gauge',
+        `blast_supply_total ${blockchain.getTotalSupply()}`,
+        '# HELP blast_emitted_total BLAST acuñados por minería',
+        '# TYPE blast_emitted_total counter',
+        `blast_emitted_total ${blockchain.getTotalEmitted()}`,
+        '# HELP blast_burned_total BLAST quemados',
+        '# TYPE blast_burned_total counter',
+        `blast_burned_total ${blockchain.getTotalBurned()}`,
+        '# HELP blast_difficulty Dificultad exigida al siguiente bloque',
+        '# TYPE blast_difficulty gauge',
+        `blast_difficulty ${blockchain.difficulty}`,
+        '# HELP blast_pending_transactions Transacciones en mempool',
+        '# TYPE blast_pending_transactions gauge',
+        `blast_pending_transactions ${blockchain.pendingTransactions.length}`,
+        '# HELP blast_reward_actual Emisión del siguiente bloque',
+        '# TYPE blast_reward_actual gauge',
+        `blast_reward_actual ${info.currentReward}`,
+        '# HELP blast_uptime_seconds Segundos desde el arranque',
+        '# TYPE blast_uptime_seconds counter',
+        `blast_uptime_seconds ${Math.floor(process.uptime())}`,
+        '# HELP blast_memory_bytes Memoria residente del proceso',
+        '# TYPE blast_memory_bytes gauge',
+        `blast_memory_bytes ${memory.rss}`
+    ];
+
+    res.set('Content-Type', 'text/plain; version=0.0.4');
+    res.send(lines.join('\n') + '\n');
+});
+
 app.get('/health', (req, res) => {
     res.json({
         status: 'ok',

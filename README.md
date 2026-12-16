@@ -193,8 +193,10 @@ freno.
 
 ### Lo que todavía no hace
 
-No hay descubrimiento de peers fuera de las semillas y el PEX entre vecinos, ni
-NAT traversal, ni checkpoints firmados, ni clientes ligeros.
+Los nodos intercambian direcciones al conectarse (`getaddr`/`addr`), así que un
+nodo nuevo descubre al resto de la red con una sola semilla. Falta NAT
+traversal para que eso funcione entre máquinas detrás de un router, y
+checkpoints firmados.
 
 ## API RPC
 
@@ -279,7 +281,9 @@ Variables de entorno:
 | `KEEP_BLOCKS` | poda: conserva solo los últimos N bloques |
 
 `GET /health` devuelve altura, suministro y uptime, y el `HEALTHCHECK` del
-contenedor lo usa.
+contenedor lo usa. `GET /metrics` sirve el mismo estado en formato Prometheus
+(altura, suministro, emitido, quemado, dificultad, mempool, memoria), listo
+para un panel o una alerta.
 
 En Render hay un `render.yaml` listo (`plan: free`). Con el plan free el
 servicio duerme tras ~15 min sin tráfico y no tiene disco: la cadena se

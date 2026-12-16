@@ -254,3 +254,48 @@ describe('sincronización y reorganización', () => {
         expect(b.chain.getLatestBlock().hash).toBe(tipBefore);
     });
 });
+
+describe('descubrimiento de peers (PEX)', () => {
+    test('un nodo descubre al resto de la red sin semillas propias', async () => {
+        const a = await makeNode();
+        const b = await makeNode();
+        const c = await makeNode();
+
+        // A solo conoce a B; B conoce a C.
+        a.connect('127.0.0.1', b.port);
+        expect(await waitFor(() => a.peers.size === 1 && b.peers.size === 1)).toBe(true);
+
+        b.connect('127.0.0.1', c.port);
+        expect(await waitFor(() => b.peers.size === 2 && c.peers.size >= 1)).toBe(true);
+
+        // A debe descubrir C a través del intercambio de direcciones con B.
+        const discovered = await waitFor(() => {
+            const ports = [...a.peers].map(peer => peer.listenPort);
+            return ports.includes(c.port);
+        }, 5000);
+
+        expect(discovered).toBe(true);
+    });
+
+    test('no se conecta a sí mismo ni duplica peers', async () => {
+        const a = await makeNode();
+        const b = await makeNode();
+
+        a.connect('127.0.0.1', b.port);
+        expect(await waitFor(() => a.peers.size === 1)).toBe(true);
+
+        // Repetir la conexión no debe duplicar el peer.
+        a.connect('127.0.0.1', b.port);
+        await wait(400);
+        expect(a.peers.size).toBe(1);
+
+        // Y ninguno se anuncia a sí mismo.
+        const advertised = [];
+        for (const peer of a.peers) {
+            for (const other of a.peers) {
+                if (other !== peer && other.listenPort) advertised.push(other.listenPort);
+            }
+        }
+        expect(advertised).not.toContain(a.port);
+    });
+});

@@ -101,7 +101,8 @@ class P2PNode extends EventEmitter {
             nodeId: this.identity.nodeId,
             publicKey: this.identity.publicKey.toString('hex'),
             ephemeral: ephemeral.publicKey.toString('hex'),
-            nonce: nonce.toString('hex')
+            nonce: nonce.toString('hex'),
+            listenPort: this.port
         });
 
         return peer;
@@ -165,6 +166,7 @@ class P2PNode extends EventEmitter {
 
     onHello(peer, message) {
         if (peer.role !== 'inbound') return peer.close('hello inesperado');
+        peer.listenPort = Number(message.listenPort) || null;
         if (message.version !== PROTOCOL_VERSION) return this.reject(peer, 'versión de protocolo distinta');
         if (message.networkId !== this.networkId) return this.reject(peer, 'otra red');
 
@@ -200,7 +202,8 @@ class P2PNode extends EventEmitter {
             publicKey: this.identity.publicKey.toString('hex'),
             ephemeral: ephemeral.publicKey.toString('hex'),
             nonce: nonce.toString('hex'),
-            signature: signDigest(digest, this.identity.privateKey).toString('hex')
+            signature: signDigest(digest, this.identity.privateKey).toString('hex'),
+            listenPort: this.port
         });
 
         const key = deriveSessionKey(ephemeral.privateKey, clientEphemeral, clientNonce, nonce);
@@ -209,6 +212,7 @@ class P2PNode extends EventEmitter {
 
     onHelloAck(peer, message) {
         if (peer.role !== 'outbound' || !peer.handshake) return peer.close('hello_ack inesperado');
+        peer.listenPort = Number(message.listenPort) || null;
         if (message.version !== PROTOCOL_VERSION) return this.reject(peer, 'versión de protocolo distinta');
         if (message.networkId !== this.networkId) return this.reject(peer, 'otra red');
 
@@ -267,10 +271,14 @@ class P2PNode extends EventEmitter {
 
         peer.send({
             type: 'status',
-            height: this.chain.chain.length,
+            height: this.chain.getHeight(),
             work: this.chain.getChainWork().toString(),
             tip: this.chain.getLatestBlock().hash
         });
+
+        // Intercambio de direcciones: así un nodo nuevo descubre al resto de la
+        // red sin que nadie le pase la lista a mano.
+        peer.send({ type: 'getaddr' });
     }
 
     // ---------- protocolo ----------
@@ -293,11 +301,11 @@ class P2PNode extends EventEmitter {
         if (now - peer.lastSyncRequest < SYNC_COOLDOWN_MS) return;
         peer.lastSyncRequest = now;
         peer.chainBuffer = [];
-        peer.send({ type: 'getchain', from: 0 });
+        peer.send({ type: 'getchain', from: this.chain.baseHeight });
     }
 
     onGetChain(peer, message) {
-        const from = Math.max(0, Number(message.from) || 0);
+        const from = Math.max(this.chain.baseHeight, Number(message.from) || 0);
         const blocks = this.chain.chain
             .slice(from, from + this.maxBlocksPerMessage)
             .map(block => block.toJSON());
@@ -386,22 +394,45 @@ class P2PNode extends EventEmitter {
         this.broadcast({ type: 'tx', tx }, peer);
     }
 
+    // Se anuncian los peers con su puerto de escucha declarado en el hello. El
+    // puerto de origen de la conexión es efímero y no sirve para reconectar.
     onGetAddr(peer) {
         const peers = [...this.peers]
-            .filter(other => other !== peer && other.ready)
-            .map(other => ({ host: other.socket.remoteAddress, port: other.socket.remotePort }))
+            .filter(other => other !== peer && other.ready && other.listenPort)
+            .map(other => ({ host: other.socket.remoteAddress, port: other.listenPort }))
             .slice(0, 32);
         peer.send({ type: 'addr', peers });
     }
 
     onAddr(peer, message) {
         if (!Array.isArray(message.peers)) return;
-        for (const candidate of message.peers.slice(0, 8)) {
+
+        for (const candidate of message.peers.slice(0, 16)) {
             if (this.peers.size >= this.maxPeers) return;
             if (!candidate || typeof candidate.host !== 'string') continue;
+
+            const port = Number(candidate.port);
+            if (!Number.isInteger(port) || port <= 0 || port > 65535) continue;
             if (this.banned.has(candidate.host)) continue;
-            this.connect(candidate.host, Number(candidate.port));
+            if (this.isSelf(candidate.host, port)) continue;
+            if (this.isConnected(candidate.host, port)) continue;
+
+            this.connect(candidate.host, port);
         }
+    }
+
+    isSelf(host, port) {
+        return Number(port) === Number(this.port) &&
+            ['127.0.0.1', '::1', 'localhost', '0.0.0.0', '::'].includes(String(host).replace(/^::ffff:/, ''));
+    }
+
+    isConnected(host, port) {
+        for (const other of this.peers) {
+            if (Number(other.listenPort) === Number(port)) return true;
+            if (other.socket && other.socket.remotePort === Number(port) &&
+                String(other.socket.remoteAddress) === String(host)) return true;
+        }
+        return false;
     }
 
     // ---------- API local ----------

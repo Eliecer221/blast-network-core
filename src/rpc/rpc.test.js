@@ -27,14 +27,18 @@ function rpc(method, params = []) {
     });
 }
 
-function get(path) {
+function getRaw(path) {
     return new Promise((resolve, reject) => {
         http.get(`${baseUrl}${path}`, (response) => {
             let data = '';
             response.on('data', chunk => { data += chunk; });
-            response.on('end', () => resolve(JSON.parse(data)));
+            response.on('end', () => resolve(data));
         }).on('error', reject);
     });
+}
+
+async function get(path) {
+    return JSON.parse(await getRaw(path));
 }
 
 const wei = (blast) => BigInt(Math.round(blast * 1e6)) * 10n ** 12n;
@@ -62,6 +66,15 @@ describe('RPC compatible con MetaMask', () => {
         expect(health.status).toBe('ok');
         expect(typeof health.blockNumber).toBe('number');
         expect(typeof health.supply).toBe('number');
+    });
+
+    test('/metrics expone el estado en formato Prometheus', async () => {
+        const metrics = await getRaw('/metrics');
+        expect(metrics).toMatch(/^# TYPE blast_block_height gauge$/m);
+        expect(metrics).toMatch(/^blast_block_height \d+$/m);
+        expect(metrics).toMatch(/^blast_supply_total [\d.]+$/m);
+        expect(metrics).toMatch(/^blast_burned_total [\d.]+$/m);
+        expect(metrics).toMatch(/^blast_difficulty \d+$/m);
     });
 
     test('una cuenta desconocida tiene saldo cero', async () => {

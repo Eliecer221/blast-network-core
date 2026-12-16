@@ -60,6 +60,13 @@ Reglas que no se deben romper:
 - No hay EVM: no se despliegan contratos ni se importan tokens ERC-20.
   `eth_getCode` devuelve `0x` a propósito.
 
+## Descubrimiento de peers
+
+- `hello` y `hello_ack` anuncian `listenPort`. Sin ese dato el puerto que se ve
+  es el efímero de la conexión y reconectar con él no funciona.
+- Al quedar listo un peer se envía `getaddr`; `onAddr` filtra auto-conexión,
+  duplicados y baneados antes de conectar.
+
 ## Poda y despliegue
 
 - `Blockchain.prune(n)` y `snapshot()/restore()` permiten correr meses sin
