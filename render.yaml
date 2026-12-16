@@ -1,21 +1,18 @@
-# Despliegue en Render.
+# Despliegue en Render con disco persistente.
 #
-# El plan free no admite discos: el contenedor arranca limpio y la cadena se
-# pierde en cada reinicio o despliegue. GET /health lo dice sin adornos:
-#   storage: { mode: "ephemeral" }  -> se está perdiendo
-#   storage: { mode: "disk" }       -> hay un disco montado y la cadena crece
+# El disco exige instancia de pago (Starter o superior); el plan free no los
+# admite. Con el disco montado en /data, la cadena y los dominios sobreviven a
+# los despliegues y a los reinicios del servicio.
 #
-# Para activarlo (requiere instancia de pago, desde Starter):
-#   1. Cambia plan: free -> starter  (unos 7 USD/mes)
-#   2. Descomenta el bloque disk de abajo
-#   3. Descomenta DOMAINS_FILE
-# Render monta el disco en /data y la cadena sobrevive a los despliegues.
+# Cómo comprobar que está funcionando: GET /health y mira restoredBlocks.
+#   restoredBlocks > 0  -> se cargó la cadena del disco (persistencia real)
+#   restoredBlocks = 0  -> arrancó de cero (el disco no está montado)
 services:
   - type: web
     name: blast-node
     runtime: docker
     dockerfilePath: ./Dockerfile
-    plan: free
+    plan: starter
     region: oregon
     healthCheckPath: /health
     autoDeploy: true
@@ -26,11 +23,11 @@ services:
         value: "2000"
       - key: CHAIN_FILE
         value: /data/chain.json
-      # - key: DOMAINS_FILE
-      #   value: /data/domains.json
+      - key: DOMAINS_FILE
+        value: /data/domains.json
       # - key: MINER_ADDRESS
       #   value: 0x...
-    # disk:
-    #   name: blast-data
-    #   mountPath: /data
-    #   sizeGB: 1
+    disk:
+      name: blast-data
+      mountPath: /data
+      sizeGB: 1
