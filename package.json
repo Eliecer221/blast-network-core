@@ -13,6 +13,7 @@
     "p2p": "node src/p2p/node-cli.js",
     "devnet": "node create-devnet.js",
     "verify-contract": "node verify-contract.js",
+    "metamask": "node metamask-setup.js",
     "dashboard": "cd src/dashboard && npm run dev",
     "test": "jest",
     "lint": "eslint src/",

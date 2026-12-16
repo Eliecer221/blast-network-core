@@ -228,6 +228,9 @@ src/
 
 ### Metamask
 
+El comando `npm run metamask` imprime la ficha de conexión y las cuentas con
+saldo de la devnet (`npm run metamask -- --show-keys` muestra las claves).
+
 1. Arranca el nodo con RPC y minado:
 
    ```bash
