@@ -318,6 +318,10 @@ contenedor lo usa. `GET /metrics` sirve el mismo estado en formato Prometheus
 (altura, suministro, emitido, quemado, dificultad, mempool, memoria), listo
 para un panel o una alerta.
 
+**En marcha:** https://blast-network-core.onrender.com — nodo, RPC y app
+unificada en el mismo servicio (`GET /health`, `POST /` JSON-RPC, `GET /`
+la app).
+
 En Render hay un `render.yaml` listo (`plan: free`). Con el plan free el
 servicio duerme tras ~15 min sin tráfico y no tiene disco: la cadena se
 reinicia en cada arranque. Para que crezca de verdad, usa una instancia de
