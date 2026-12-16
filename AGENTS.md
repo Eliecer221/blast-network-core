@@ -1,0 +1,102 @@
+# AGENTS.md
+
+Contexto para futuras sesiones sobre este repo.
+
+## Qué es (y qué no es)
+
+Prototipo/simulación de blockchain en Node.js. No hay red P2P ni consenso real:
+`eth_submitWork` no verifica el PoW, las firmas no se comprueban en el flujo de
+bloques y los saldos viven en un `Map` en memoria. No presentarlo como una
+blockchain operativa.
+
+## Tokenomics: la rueda
+
+Definidas en `src/blockchain/index.js` (`TOKENOMICS`) y replicadas en
+`src/contracts/BLASTToken.sol`:
+
+- Premine 0: el génesis no asigna saldo a nadie.
+- Bloques de 5 s (17.280/día), máximo 10.000 tx por bloque.
+- Emisión 12 BLAST/bloque, halving cada 6.307.200 bloques (1 año).
+- Cola perpetua de 0,5 BLAST/bloque (nunca llega a 0).
+- Dificultad: retarget cada 5 bloques, ±1, tope 4 (el PoW compara ceros
+  hexadecimales: cada nivel cuesta 16x).
+- Comisión 1 %: 50 % se quema (`totalBurned`), 50 % va al pozo y lo cobra el
+  minero del bloque que incluye la transacción.
+- Suministro neto = `totalEmitted - totalBurned`. Sin tope.
+
+Si cambias estas constantes, actualiza también el contrato, los tests, el
+README, `docs/Whitepaper.md` y `config/genesis.json`.
+
+## Red P2P (`src/p2p/`)
+
+- `crypto.js`: identidad (secp256k1), handshake ECDH efímero + HKDF y sesión
+  AES-256-GCM con contador por dirección.
+- `peer.js`: framing por longitud, tope de 4 MB, cierre ante cualquier anomalía.
+- `node.js`: handshake, gossip, sync por trabajo acumulado, rate limit y bans.
+- `node-cli.js`: nodo ejecutable (`npm run p2p`).
+
+Reglas que no se deben romper:
+
+- El estado de consenso (saldos, nonces, emitido, quemado, dificultad) se
+  **deriva** de los bloques. `recomputeState()` lo reconstruye; nunca se confía
+  en el estado que manda un peer.
+- El génesis es fijo (`GENESIS_TIMESTAMP`). Si cambia, cada nodo tiene una
+  cadena distinta y no hay red.
+- El reward de un bloque es `emisión + comisiones de las tx incluidas`, todo
+  calculable por cualquier nodo. Las comisiones de la app (dominios, swap) se
+  liquidan en local y **no** entran en el bloque.
+- El fork-choice es por trabajo acumulado (`16^dificultad`), no por altura.
+
+## Direcciones y compatibilidad EVM
+
+- Las direcciones son EVM estándar: `0x` + últimos 40 hex de keccak(pubkey),
+  con checksum EIP-55 (`src/blockchain/address.js`). MetaMask deriva la misma
+  dirección desde la misma clave privada.
+- Las transacciones pueden venir firmadas de dos formas: la propia
+  (sha256 sobre `from|to|amount|nonce`) o crudas de una wallet EVM
+  (`tx.raw`, RLP). `verifyExternalTransaction` recupera el firmante y lo
+  compara con `from`; `validateBlock` acepta ambas.
+- `eth_sendRawTransaction` soporta legacy EIP-155 y tipo 2 (EIP-1559).
+- No hay EVM: no se despliegan contratos ni se importan tokens ERC-20.
+  `eth_getCode` devuelve `0x` a propósito.
+
+## Poda y despliegue
+
+- `Blockchain.prune(n)` y `snapshot()/restore()` permiten correr meses sin
+  crecer sin freno. `baseHeight`/`baseWork` sostienen el estado podado.
+- Un nodo podado deshabilita `replaceChain`: no puede revalidar lo que no tiene.
+- `Dockerfile` + `render.yaml` despliegan un proceso que sirve RPC, mina y
+  persiste (`AUTO_MINE=1`, `CHAIN_FILE`, `KEEP_BLOCKS`).
+
+## Devnet y contrato
+
+- `create-devnet.js` (`npm run devnet`): mina hasta el suministro pedido y deja
+  `devnet/chain.json` + `devnet/accounts.json`. Nada de premine: los fondos son
+  emisión. Las transferencias de prueba van firmadas para que la cadena la
+  acepte un nodo con `requireSignature`.
+- `verify-contract.js` (`npm run verify-contract`): compila el contrato y
+  compara sus constantes con `TOKENOMICS`. Si divergen, falla. Es la barrera que
+  evita desplegar un token que reparte distinto que la cadena.
+- `devnet/` no se versiona: contiene claves privadas de desarrollo.
+
+## Comandos
+
+```bash
+npm test                  # jest, 16 tests del núcleo
+node verify-integration.js  # comprueba emisión, quema y suministro
+npm run rpc               # RPC en :8545 (chain id 8888)
+npm run explorer          # explorador en :3000 (requiere ejs)
+npm run wallet            # CLI de wallet
+```
+
+## Trampas conocidas
+
+- `secp256k1` v4 **no** tiene `sign`/`verify`: usa `ecdsaSign`/`ecdsaVerify`,
+  que devuelven `Uint8Array` (envolver con `Buffer.from(...)` antes de
+  `.toString('hex')`). Igual con `publicKeyCreate`.
+- El RPC habla wei; los saldos internos están en BLAST. Usa `toWeiHex` /
+  `fromWeiToBlast` en `src/rpc/server.js`.
+- `eth_submitWork` exige la dirección del minero como cuarto parámetro.
+- `adjustDifficulty()` solo actúa cada 10 bloques; si se ajusta bloque a bloque
+  en tests, la dificultad se dispara y el minado se cuelga.
+- El explorador necesita `ejs` (está en `dependencies`).

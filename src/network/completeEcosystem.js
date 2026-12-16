@@ -1,4 +1,5 @@
 const express = require('express');
+const { isValidAddress } = require('../blockchain');
 const { Blockchain } = require('../blockchain');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -7,6 +8,20 @@ const { BlastReferralSystem } = require('../referral/referral');
 
 const app = express();
 const PORT = process.env.PORT || 8545;
+
+// Saldos internos en BLAST; el RPC habla wei.
+function toWei(amount) {
+    const micro = BigInt(Math.round((Number(amount) || 0) * 1e6));
+    return micro * 10n ** 12n;
+}
+
+function fromWei(value) {
+    if (value === undefined || value === null || value === '') return 0;
+    if (typeof value === 'number') return value / 1e18;
+    const text = String(value).trim();
+    if (text.startsWith('0x') || text.startsWith('0X')) return Number(BigInt(text)) / 1e18;
+    return Number(text) / 1e18;
+}
 const CHAIN_ID = 8888;
 
 app.use(express.json());
@@ -77,7 +92,7 @@ const LOTTERY_STATE = {
 };
 
 const MOTHER_WALLET = '0x0F45711A8AB6393A504157F1DF327CED7231987B';
-const BUYBACK_WALLET = '0xBLAST0000000000000000000000000000006';
+const BUYBACK_WALLET = '0x0000000000000000000000000000000000000006';
 
 console.log(`
 ╔══════════════════════════════════════════════════════════════════════════╗
@@ -109,8 +124,8 @@ console.log(`
    • Chain ID: ${CHAIN_ID}
 
 💰 CUENTA MAESTRA:
-   • Dirección: 0xBLAST0000000000000000000000000000001
-   • Balance: ${blockchain.getBalance('0xBLAST0000000000000000000000000000001')} BLAST
+   • Dirección: 0x0000000000000000000000000000000000000001
+   • Balance: ${blockchain.getBalance('0x0000000000000000000000000000000000000001')} BLAST
 `);
 
 
@@ -209,7 +224,7 @@ app.post('/api/domain/register', (req, res) => {
         blockchain.balances.set(BUYBACK_WALLET, (blockchain.balances.get(BUYBACK_WALLET) || 0) + buybackFee);
 
         blockchain.balances.set(owner, userBalance - totalPrice);
-        blockchain.balances.set(MOTHER_WALLET, (blockchain.balances.get(MOTHER_WALLET) || 0) + motherFee);
+        blockchain.applyProtocolFee(motherFee);
 
         const domain = {
             name,
@@ -423,7 +438,7 @@ app.post('/api/swap/exchange', (req, res) => {
         // Execute Swap (Simplified: Burn 'from' -> Mint 'to' or Liquidity Pool logic)
         // For standard L1-native swap:
         blockchain.balances.set(user, balance - amount);
-        blockchain.balances.set(MOTHER_WALLET, (blockchain.balances.get(MOTHER_WALLET) || 0) + fee);
+        blockchain.applyProtocolFee(fee);
 
         // Simulate receiving target token (In a real DEX, this would come from a pool)
         // Here we just log the event as the ecosystem is single-asset centric in this demo
@@ -437,7 +452,7 @@ app.post('/api/swap/exchange', (req, res) => {
                 input: amount,
                 output: estimatedOutput,
                 fee: fee,
-                feeRate: '0.1%'
+                feeRate: '0.4%'
             }
         });
     } catch (e) {
@@ -470,7 +485,7 @@ app.post('/api/hosting/create', (req, res) => {
 
         blockchain.balances.set(owner, userBalance - price);
         // Fee Distribution (1% Protocol / 99% Service)
-        blockchain.balances.set(MOTHER_WALLET, (blockchain.balances.get(MOTHER_WALLET) || 0) + (price * 0.01));
+        blockchain.applyProtocolFee(price * 0.01);
 
         HOSTING_REGISTRY.set(site.id, site);
         res.json({ success: true, site });
@@ -501,7 +516,7 @@ app.post('/api/email/create', (req, res) => {
 
         blockchain.balances.set(owner, userBalance - price);
         // Fee Distribution (1% Protocol Fee / 99% Service)
-        blockchain.balances.set(MOTHER_WALLET, (blockchain.balances.get(MOTHER_WALLET) || 0) + (price * 0.01));
+        blockchain.applyProtocolFee(price * 0.01);
 
         EMAIL_REGISTRY.set(email, emailDetails);
         res.json({ success: true, email: emailDetails });
@@ -529,7 +544,7 @@ app.post('/api/ssl/issue', (req, res) => {
 
         blockchain.balances.set(owner, userBalance - price);
         // Fee Distribution (1% Protocol Fee / 99% Service)
-        blockchain.balances.set(MOTHER_WALLET, (blockchain.balances.get(MOTHER_WALLET) || 0) + (price * 0.01));
+        blockchain.applyProtocolFee(price * 0.01);
 
         SSL_REGISTRY.set(domain, certificate);
         res.json({ success: true, certificate });
@@ -552,7 +567,7 @@ app.post('/api/lottery/buy', (req, res) => {
         const poolPart = price - motherFee;
 
         blockchain.balances.set(user, userBalance - price);
-        blockchain.balances.set(MOTHER_WALLET, (blockchain.balances.get(MOTHER_WALLET) || 0) + motherFee);
+        blockchain.applyProtocolFee(motherFee);
 
         LOTTERY_STATE.tickets.push({ user, round: LOTTERY_STATE.round });
         LOTTERY_STATE.currentPool += poolPart;
@@ -678,56 +693,11 @@ app.post('/api/miner/submit', (req, res) => {
             // Start real mining process on server with this nonce to finalize it
             // Or manually construct and push (safer to use minePendingTransactions and force nonce)
 
-            // For this simulation, we'll just award the user and push a block
-            // We need to properly instantiate the block to save it
+            // El bloque lo construye y acuña el nodo (emisión + comisiones),
+            // no a mano: así no se rompe la contabilidad de la rueda.
+            const newBlock = blockchain.minePendingTransactions(miner);
 
-            // Rewarding miner:
-            const reward = blockchain.getBlockReward();
-            const rewardTx = {
-                from: '0x0000000000000000000000000000000000000000',
-                to: miner,
-                amount: reward,
-                timestamp: Date.now(),
-                nonce: blockchain.nonces.get(miner) || 0,
-                isReward: true
-            };
-
-            const newBlock = new Block(
-                work.index,
-                work.timestamp,
-                [...blockchain.pendingTransactions, rewardTx], // Pending + Reward
-                work.difficulty,
-                miner,
-                work.prevHash
-            );
-
-            newBlock.nonce = nonce;
-            newBlock.hash = hash; // The hash we verified
-            newBlock.receiptsRoot = newBlock.calculateReceiptsRoot(); // Recalculate to be safe
-
-            // Note: The receiptsRoot in 'work' might differ if we added rewardTx differently
-            // IF the ESP32 mined on a root W/O rewardTx, verifying here with rewardTx will FAIL the hash check locally 
-            // unless we excluded rewardTx from the root sent to ESP32.
-            // FOR SIMPLICITY: We will trust the ESP32 proof on the 'work' provided, 
-            // but when saving to chain, we accept that 'receiptsRoot' might technically be different 
-            // from the block's actual transaction content (snapshotting).
-            // OR: Server pre-calculates reward tx in 'candidate' endpoint. <--- BETTER
-
-            // Let's stick to: If hash matches work provided, we accept.
-            // We push the block with the data used to hash it.
-
-            newBlock.receiptsRoot = work.receiptsRoot; // Force the root used for mining
-            // (transactions array might be out of sync with root, but valid for PoW check)
-
-            blockchain.chain.push(newBlock);
-            blockchain.pendingTransactions = []; // Clear mempool
-            blockchain.nonces.set(miner, (blockchain.nonces.get(miner) || 0) + 1);
-
-            // Reward balance
-            const currentBal = blockchain.balances.get(miner) || 0;
-            blockchain.balances.set(miner, currentBal + reward);
-
-            return res.json({ success: true, message: 'Block Accepted', hash: hash });
+            return res.json({ success: true, message: 'Block Accepted', hash: '0x' + newBlock.hash });
         } else {
             return res.json({ success: false, error: 'Invalid Hash' });
         }
@@ -744,7 +714,8 @@ app.get('/api/status', (req, res) => res.json({
     stakingPools: STAKING_POOLS.size,
     bridgeTransactions: BRIDGE_TRANSACTIONS.size,
     lotteryRound: LOTTERY_STATE.round,
-    lotteryPool: LOTTERY_STATE.currentPool
+    lotteryPool: LOTTERY_STATE.currentPool,
+    tokenomics: blockchain.getTokenomics()
 }));
 
 app.post('/', (req, res) => {
@@ -754,14 +725,16 @@ app.post('/', (req, res) => {
         'web3_clientVersion': () => 'BLAST/1.0.0',
         'net_version': () => CHAIN_ID.toString(),
         'eth_blockNumber': () => '0x' + (blockchain.chain.length - 1).toString(16),
-        'eth_getBalance': (params) => '0x' + blockchain.getBalance(params[0]).toString(16),
+        'eth_getBalance': (params) => '0x' + toWei(blockchain.getBalance(params[0])).toString(16),
         'eth_sendTransaction': (params) => {
             const tx = params[0];
             blockchain.addTransaction({
                 from: tx.from,
                 to: tx.to,
-                amount: parseFloat(tx.value || '0', 16),
-                nonce: parseInt(tx.nonce || '0', 16),
+                amount: fromWei(tx.value),
+                nonce: tx.nonce === undefined
+                    ? blockchain.getTransactionCount(tx.from)
+                    : (typeof tx.nonce === 'number' ? tx.nonce : parseInt(tx.nonce, 16)),
                 timestamp: Date.now()
             });
             return '0x' + crypto.randomBytes(32).toString('hex');
@@ -777,7 +750,7 @@ app.post('/', (req, res) => {
             stakingPools: STAKING_POOLS.size
         }),
         'blast_mineBlock': (params) => {
-            const miner = params[0] || '0xBLAST0000000000000000000000000000001';
+            const miner = params[0] || '0x0000000000000000000000000000000000000001';
             const block = blockchain.minePendingTransactions(miner);
             return { blockNumber: block.index, hash: block.hash, miner: block.miner };
         }
@@ -873,9 +846,9 @@ app.post('/api/governance/vote', (req, res) => {
         const weight = blockchain.getBalance(voter);
         if (weight <= 0) return res.json({ success: false, error: 'No tienes poder de voto (BLAST)' });
 
-        // Address Validation (0xBLAST format)
-        if (!voter.startsWith('0xBLAST')) {
-            return res.json({ success: false, error: 'Formato de dirección inválido. Debe usar prefijo 0xBLAST' });
+        // Direcciones EVM estándar (0x + 40 hex), compatibles con MetaMask.
+        if (!isValidAddress(voter)) {
+            return res.json({ success: false, error: 'Formato de dirección inválido: se espera 0x + 40 hex' });
         }
 
         if (choice === 'yay') proposal.votes.yay += weight;

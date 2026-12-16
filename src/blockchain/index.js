@@ -1,16 +1,71 @@
 const crypto = require('crypto');
 const keccak = require('keccak');
+const addresses = require('./address');
+const evmTx = require('./evm-tx');
+const { decodeRawTransaction } = evmTx;
 const secp256k1 = require('secp256k1');
 const { randomBytes } = require('crypto');
 
 const CHAIN_ID = 8888;
 const NETWORK_ID = 8888;
-const BLOCK_TIME = 15;
+const BLOCK_TIME = 5;
 const GAS_LIMIT = 30000000;
 const DECIMALS = 18;
-const MAX_SUPPLY = 42000000;
-const INITIAL_REWARD = 50;
-const HALVING_INTERVAL = 210000;
+
+const MAX_TX_PER_BLOCK = 10000;
+// El PoW compara ceros hexadecimales: cada nivel cuesta 16x más (4 → ~65k
+// hashes por bloque). El tope se mantiene bajo para que un nodo JS sea usable.
+const MAX_DIFFICULTY = 4;
+const RETARGET_WINDOW = 5;
+
+// El génesis tiene que ser idéntico en todos los nodos o no hay red: por eso
+// lleva timestamp fijo y no `Date.now()`.
+const GENESIS_TIMESTAMP = 1735689600000; // 2025-01-01T00:00:00Z
+
+// Holgura de reloj aceptada al validar bloques de otros nodos.
+const MAX_FUTURE_MS = 2 * 60 * 1000;
+const MAX_PAST_SKEW_MS = 2 * 60 * 1000;
+
+const EPSILON = 1e-9;
+
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+
+// Rueda: la emisión se acuña por bloque (nunca sale de un pozo finito) y las
+// comisiones se queman a medias; la otra mitad se paga al minero del bloque
+// que las incluye. Suministro neto = totalEmitted - totalBurned.
+//
+// Calendario (bloques de 5 s → 6.307.200 bloques/año):
+//   año 1  12 BLAST/bloque → 75,69 M
+//   año 2   6             → 37,84 M (113,53 M acumulado)
+//   año 3   3             → 18,92 M (132,45 M)
+//   año 4   1,5           →  9,46 M (141,91 M)
+//   año 5   0,75          →  4,73 M (146,64 M)
+//   año 6+  0,5 (cola)    →  3,15 M/año para siempre
+const TOKENOMICS = Object.freeze({
+    initialReward: 12,
+    halvingInterval: 6307200,
+    tailReward: 0.5,
+    feeRate: 0.01,
+    burnShare: 0.5,
+    blockTime: BLOCK_TIME,
+    maxTxPerBlock: MAX_TX_PER_BLOCK,
+    maxDifficulty: MAX_DIFFICULTY,
+    retargetWindow: RETARGET_WINDOW
+});
+
+function blockRewardAt(blockIndex) {
+    const era = Math.floor(blockIndex / TOKENOMICS.halvingInterval);
+    const halved = TOKENOMICS.initialReward / Math.pow(2, era);
+    return halved > TOKENOMICS.tailReward ? halved : TOKENOMICS.tailReward;
+}
+
+function feeOf(amount) {
+    return amount * TOKENOMICS.feeRate;
+}
+
+function sameAmount(a, b) {
+    return Math.abs(Number(a) - Number(b)) < EPSILON;
+}
 
 class Block {
     constructor(index, timestamp, transactions, difficulty, miner, previousHash = '') {
@@ -35,16 +90,18 @@ class Block {
 
     calculateTransactionHash(tx) {
         return crypto.createHash('sha256')
-            .update(tx.from + tx.to + tx.amount + tx.nonce + tx.timestamp)
+            .update(String(tx.from) + String(tx.to) + String(tx.amount) + String(tx.nonce) + String(tx.timestamp) + String(tx.signature || ''))
             .digest('hex');
     }
 
-    calculateHash() {
+    // El receiptsRoot se recalcula salvo que se pase uno cacheado: así cualquier
+    // cambio posterior en las transacciones invalida el hash del bloque.
+    calculateHash(receiptsRoot = this.calculateReceiptsRoot()) {
         const k = keccak('keccak256');
         const data = this.index +
             this.previousHash +
             this.timestamp +
-            this.receiptsRoot +
+            receiptsRoot +
             this.difficulty +
             this.nonce +
             this.extraData;
@@ -54,46 +111,196 @@ class Block {
 
     mineBlock(difficulty) {
         const target = '0'.repeat(difficulty);
+        this.receiptsRoot = this.calculateReceiptsRoot();
         while (this.hash.substring(0, difficulty) !== target) {
             this.nonce++;
-            this.hash = this.calculateHash();
+            this.hash = this.calculateHash(this.receiptsRoot);
         }
     }
 
     hasValidHash() {
         const hash = this.calculateHash();
         const target = '0'.repeat(this.difficulty);
-        return hash.substring(0, this.difficulty) === target;
+        return hash.substring(0, this.difficulty) === target && hash === this.hash;
+    }
+
+    toJSON() {
+        return {
+            index: this.index,
+            timestamp: this.timestamp,
+            transactions: this.transactions.map(tx => ({ ...tx })),
+            difficulty: this.difficulty,
+            miner: this.miner,
+            previousHash: this.previousHash,
+            hash: this.hash,
+            nonce: this.nonce,
+            receiptsRoot: this.receiptsRoot,
+            extraData: this.extraData,
+            gasUsed: this.gasUsed,
+            gasLimit: this.gasLimit
+        };
+    }
+
+    // Reconstruye el bloque desde el wire y comprueba que el hash declarado
+    // corresponde al contenido recibido: si alguien tocó un campo, falla aquí.
+    static fromJSON(raw) {
+        if (!raw || typeof raw !== 'object') throw new Error('Bloque inválido');
+        if (!Array.isArray(raw.transactions)) throw new Error('Bloque sin transacciones');
+
+        const block = new Block(
+            raw.index,
+            raw.timestamp,
+            raw.transactions.map(tx => ({ ...tx })),
+            raw.difficulty,
+            raw.miner,
+            raw.previousHash
+        );
+        block.nonce = Number(raw.nonce) || 0;
+        block.extraData = raw.extraData || '';
+        block.receiptsRoot = block.calculateReceiptsRoot();
+
+        if (raw.hash !== block.calculateHash(block.receiptsRoot)) {
+            throw new Error('Hash de bloque inconsistente');
+        }
+        block.hash = raw.hash;
+        return block;
     }
 }
 
+function txId(tx) {
+    if (tx.raw) {
+        return crypto.createHash('sha256').update(String(tx.raw)).digest('hex');
+    }
+    return crypto.createHash('sha256')
+        .update([tx.from, tx.to, tx.amount, tx.nonce, tx.signature || ''].join('|'))
+        .digest('hex');
+}
+
+// Una transacción puede venir firmada por nuestra wallet (sha256 sobre
+// from|to|amount|nonce) o por una wallet EVM (MetaMask), que manda los bytes
+// RLP. En el segundo caso se recupera el firmante y se comprueba que sea
+// realmente `from`, así el bloque sigue siendo verificable por cualquier nodo.
+function verifyExternalTransaction(tx) {
+    if (!tx || !tx.raw) return false;
+    try {
+        const decoded = decodeRawTransaction(tx.raw);
+        if (decoded.from.toLowerCase() !== String(tx.from).toLowerCase()) return false;
+        if (decoded.chainId !== null && decoded.chainId !== CHAIN_ID) return false;
+        return true;
+    } catch (error) {
+        return false;
+    }
+}
+
+function isTransactionSigned(tx) {
+    if (tx.raw) return verifyExternalTransaction(tx);
+    if (tx.signature) return verifyTransaction(tx, tx.signature, tx.publicKey);
+    return false;
+}
+
+function normalizeTransaction(transaction) {
+    if (!transaction || typeof transaction !== 'object') {
+        throw new Error('Invalid transaction');
+    }
+    const from = transaction.from;
+    const to = transaction.to;
+    if (typeof from !== 'string' || typeof to !== 'string' || !from || !to) {
+        throw new Error('from and to are required');
+    }
+    const amount = Number(transaction.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+        throw new Error('Invalid amount');
+    }
+    const nonce = Number(transaction.nonce);
+    if (!Number.isInteger(nonce) || nonce < 0) {
+        throw new Error('Invalid nonce');
+    }
+    return {
+        from,
+        to,
+        amount,
+        nonce,
+        timestamp: Number(transaction.timestamp) || Date.now(),
+        signature: transaction.signature || null,
+        publicKey: transaction.publicKey || null,
+        raw: transaction.raw || null,
+        hash: transaction.hash || null
+    };
+}
+
+function cumulativeWork(chain) {
+    let work = 0n;
+    for (const block of chain) {
+        work += 16n ** BigInt(Math.max(1, Number(block.difficulty) || 1));
+    }
+    return work;
+}
+
+// Dificultad exigida al siguiente bloque, derivada de la propia cadena: así
+// todos los nodos calculan lo mismo sin confiar en estado local.
+function nextDifficulty(chain, retarget = true) {
+    const last = chain[chain.length - 1];
+    if (!last) return 1;
+    if (!retarget) return 1;
+
+    // Se usa la altura del bloque (no su posición) para que la regla siga
+    // valiendo en un nodo podado, donde el array no empieza en el génesis.
+    const height = last.index + 1;
+    if (height < RETARGET_WINDOW + 1) return last.difficulty;
+    if (height % RETARGET_WINDOW !== 0) return last.difficulty;
+    if (chain.length < RETARGET_WINDOW + 1) return last.difficulty;
+
+    const reference = chain[chain.length - 1 - RETARGET_WINDOW];
+    const avgMs = (last.timestamp - reference.timestamp) / RETARGET_WINDOW;
+    const targetMs = BLOCK_TIME * 1000;
+
+    if (avgMs < targetMs * 0.5) return Math.min(MAX_DIFFICULTY, last.difficulty + 1);
+    if (avgMs > targetMs * 1.5) return Math.max(1, last.difficulty - 1);
+    return last.difficulty;
+}
+
 class Blockchain {
-    constructor() {
+    constructor(options = {}) {
+        this.options = {
+            requireSignature: options.requireSignature === true,
+            maxTxPerBlock: Number(options.maxTxPerBlock) || MAX_TX_PER_BLOCK,
+            retarget: options.retarget !== false
+        };
+
         this.chain = [];
-        this.difficulty = 1;
         this.pendingTransactions = [];
         this.miners = new Map();
         this.stakers = new Map();
+
+        // Poda: la cadena puede no empezar en el génesis. baseHeight es el
+        // índice del primer bloque conservado y baseWork el trabajo anterior.
+        this.baseHeight = 0;
+        this.baseWork = 0n;
+
         this.balances = new Map();
         this.nonces = new Map();
+        this.chainEmitted = 0;
+        this.chainBurned = 0;
+        this.difficulty = 1;
+
+        // Comisiones de servicios de la app (dominios, swap...). No forman
+        // parte del consenso: se liquidan en local al siguiente bloque.
+        this.appBurned = 0;
+        this.appPool = 0;
+
         this.initGenesis();
     }
 
+    get requireSignature() { return this.options.requireSignature; }
+    get maxTxPerBlock() { return this.options.maxTxPerBlock; }
+    get retarget() { return this.options.retarget; }
+
     initGenesis() {
-        const genesisBlock = new Block(
-            0,
-            Date.now(),
-            [],
-            1,
-            '0xBLAST0000000000000000000000000000001',
-            '0'.repeat(64)
-        );
-
+        const genesisBlock = new Block(0, GENESIS_TIMESTAMP, [], 1, ZERO_ADDRESS, '0'.repeat(64));
         genesisBlock.hash = genesisBlock.calculateHash();
+        genesisBlock.receiptsRoot = genesisBlock.calculateReceiptsRoot();
 
-        // Distribución 80/20: 80% Minería (33,600,000) / 20% Genesis (8,400,000)
-        this.balances.set('0x0F45711A8AB6393A504157F1DF327CED7231987B', 8400000);
-
+        // Sin premine: todo el suministro nace de la minería.
         this.chain.push(genesisBlock);
     }
 
@@ -101,172 +308,461 @@ class Blockchain {
         return this.chain[this.chain.length - 1];
     }
 
+    // ---------- mempool ----------
+
+    pendingSpentBy(address) {
+        let spent = 0;
+        for (const tx of this.pendingTransactions) {
+            if (tx.from === address) spent += Number(tx.amount) + Number(tx.fee || 0);
+        }
+        return spent;
+    }
+
+    pendingCountBy(address) {
+        return this.pendingTransactions.filter(tx => tx.from === address).length;
+    }
+
+    getAvailableBalance(address) {
+        return this.getBalance(address) - this.pendingSpentBy(address);
+    }
+
     addTransaction(transaction) {
-        const from = transaction.from;
-        const amount = parseFloat(transaction.amount);
-        const balance = this.balances.get(from) || 0;
-        const nonce = this.nonces.get(from) || 0;
+        const tx = normalizeTransaction(transaction);
 
-        // Comisión del 1% por transacción → Wallet Madre
-        const MOTHER_WALLET = '0x0F45711A8AB6393A504157F1DF327CED7231987B';
-        const TX_FEE_RATE = 0.01; // 1%
-        const fee = amount * TX_FEE_RATE;
-        const totalCost = amount + fee;
-
-        if (balance < totalCost) {
-            throw new Error('Insufficient balance (amount + 1% fee)');
+        if (tx.raw && !verifyExternalTransaction(tx)) {
+            throw new Error('Invalid raw signature');
+        }
+        if (!tx.raw) {
+            if (this.requireSignature && !tx.signature) {
+                throw new Error('Signature required');
+            }
+            if (tx.signature && !verifyTransaction(tx, tx.signature, tx.publicKey)) {
+                throw new Error('Invalid signature');
+            }
         }
 
-        if (transaction.nonce !== nonce) {
-            throw new Error('Invalid nonce');
+        const expectedNonce = (this.nonces.get(tx.from) || 0) + this.pendingCountBy(tx.from);
+        if (tx.nonce !== expectedNonce) {
+            throw new Error(`Invalid nonce: expected ${expectedNonce}`);
         }
 
-        // Guardar fee en la transacción para transparencia
-        transaction.fee = fee;
-        transaction.netAmount = amount - 0; // el destinatario recibe el monto completo, fee se cobra aparte
+        const fee = feeOf(tx.amount);
+        if (this.getAvailableBalance(tx.from) < tx.amount + fee) {
+            throw new Error(`Insufficient balance (amount + ${TOKENOMICS.feeRate * 100}% fee)`);
+        }
 
-        this.pendingTransactions.push(transaction);
-        this.balances.set(from, balance - totalCost);
+        const id = txId(tx);
+        if (this.pendingTransactions.some(pending => txId(pending) === id)) {
+            throw new Error('Duplicate transaction');
+        }
 
-        // Acreditar fee a la Wallet Madre
-        const motherBalance = this.balances.get(MOTHER_WALLET) || 0;
-        this.balances.set(MOTHER_WALLET, motherBalance + fee);
+        tx.fee = fee;
+        tx.burn = fee * TOKENOMICS.burnShare;
+        tx.poolFee = fee - tx.burn;
+        this.pendingTransactions.push(tx);
 
         return this.getLatestBlock().index + 1;
     }
 
+    // ---------- minado ----------
+
     minePendingTransactions(minerAddress) {
-        const reward = this.getBlockReward();
+        if (!minerAddress) {
+            throw new Error('minerAddress is required');
+        }
+
+        const index = this.getLatestBlock().index + 1;
+        const emission = blockRewardAt(index);
+        const included = this.pendingTransactions.slice(0, this.maxTxPerBlock);
+        const feePool = included.reduce((sum, tx) => sum + (Number(tx.poolFee) || 0), 0);
+        const reward = emission + feePool;
+
         const rewardTx = {
-            from: '0x0000000000000000000000000000000000000000',
+            from: ZERO_ADDRESS,
             to: minerAddress,
             amount: reward,
+            nonce: 0,
             timestamp: Date.now(),
-            nonce: this.nonces.get(minerAddress) || 0,
-            isReward: true
+            isReward: true,
+            emission,
+            feePool
         };
 
         const block = new Block(
-            this.chain.length,
+            index,
             Date.now(),
-            [...this.pendingTransactions, rewardTx],
+            [...included, rewardTx],
             this.difficulty,
             minerAddress,
             this.getLatestBlock().hash
         );
 
         block.mineBlock(this.difficulty);
+        this.applyBlock(block);
 
-        this.chain.push(block);
-
-        this.pendingTransactions.forEach(tx => {
-            const to = tx.to;
-            const balance = this.balances.get(to) || 0;
-            this.balances.set(to, balance + parseFloat(tx.amount));
-        });
-
-        this.nonces.set(minerAddress, (this.nonces.get(minerAddress) || 0) + 1);
-
-        this.adjustDifficulty();
+        // Las comisiones de la app se pagan al minero local; no van en el
+        // bloque porque otros nodos no pueden verificarlas.
+        if (this.appPool > 0) {
+            this.balances.set(minerAddress, this.getBalance(minerAddress) + this.appPool);
+            this.appPool = 0;
+        }
 
         return block;
     }
 
-    getBlockReward() {
-        const blockCount = this.chain.length;
-        const era = Math.floor(blockCount / HALVING_INTERVAL);
-        return INITIAL_REWARD / Math.pow(2, era);
+    // ---------- aplicación y validación de bloques ----------
+
+    applyBlock(block) {
+        this.chain.push(block);
+        this.applyBlockState(block);
+        this.dropConfirmedTransactions(block);
+        this.difficulty = nextDifficulty(this.chain, this.retarget);
     }
 
-    adjustDifficulty() {
-        const latestBlock = this.chain[this.chain.length - 1];
-        const timeDiff = latestBlock.timestamp - (this.chain.length > 1 ? this.chain[this.chain.length - 2].timestamp : latestBlock.timestamp);
+    applyBlockState(block) {
+        const rewardTx = block.transactions.find(tx => tx.isReward);
 
-        if (timeDiff > BLOCK_TIME * 1000 * 1.5) {
-            this.difficulty = Math.max(1, this.difficulty - 1);
-        } else if (timeDiff < BLOCK_TIME * 1000 * 0.5) {
-            this.difficulty++;
+        for (const tx of block.transactions) {
+            if (tx.isReward) continue;
+
+            const fee = feeOf(Number(tx.amount));
+            const total = Number(tx.amount) + fee;
+            this.balances.set(tx.from, (this.balances.get(tx.from) || 0) - total);
+            this.balances.set(tx.to, (this.balances.get(tx.to) || 0) + Number(tx.amount));
+            this.nonces.set(tx.from, (this.nonces.get(tx.from) || 0) + 1);
+            this.chainBurned += fee * TOKENOMICS.burnShare;
         }
+
+        this.chainEmitted += Number(rewardTx.emission);
+        this.balances.set(rewardTx.to, (this.balances.get(rewardTx.to) || 0) + Number(rewardTx.amount));
+    }
+
+    dropConfirmedTransactions(block) {
+        const confirmed = new Set(
+            block.transactions.filter(tx => !tx.isReward).map(tx => txId(tx))
+        );
+        this.pendingTransactions = this.pendingTransactions.filter(tx => !confirmed.has(txId(tx)));
+    }
+
+    // No muta nada: devuelve { valid, reason }.
+    validateBlock(block, previousBlock = this.getLatestBlock()) {
+        const fail = (reason) => ({ valid: false, reason });
+
+        if (!block || typeof block !== 'object') return fail('bloque ausente');
+        if (!(block instanceof Block)) return fail('bloque mal formado');
+        if (block.index !== previousBlock.index + 1) return fail('índice incorrecto');
+        if (block.previousHash !== previousBlock.hash) return fail('previousHash incorrecto');
+        if (!Number.isFinite(block.timestamp)) return fail('timestamp inválido');
+        if (block.timestamp > Date.now() + MAX_FUTURE_MS) return fail('bloque del futuro');
+        if (block.timestamp < previousBlock.timestamp - MAX_PAST_SKEW_MS) return fail('timestamp anterior al previo');
+        if (block.difficulty !== this.difficulty) return fail(`dificultad ${block.difficulty} != ${this.difficulty}`);
+        if (!block.hasValidHash()) return fail('hash o PoW inválido');
+        if (block.transactions.length > this.maxTxPerBlock + 1) return fail('bloque demasiado grande');
+
+        const rewards = block.transactions.filter(tx => tx.isReward);
+        if (rewards.length !== 1) return fail('debe haber exactamente un reward');
+        const rewardTx = rewards[0];
+        if (block.transactions[block.transactions.length - 1] !== rewardTx) return fail('el reward debe ir al final');
+        if (rewardTx.to !== block.miner) return fail('minero del bloque no coincide con el reward');
+        if (!sameAmount(rewardTx.emission, blockRewardAt(block.index))) return fail('emisión fuera del calendario');
+
+        let fees = 0;
+        for (const tx of block.transactions) {
+            if (tx.isReward) continue;
+            if (!Number.isFinite(Number(tx.amount)) || Number(tx.amount) <= 0) return fail('importe inválido');
+            fees += feeOf(Number(tx.amount)) * (1 - TOKENOMICS.burnShare);
+        }
+        if (!sameAmount(rewardTx.amount, rewardTx.emission + fees)) return fail('reward no coincide con emisión + comisiones');
+
+        const seen = new Set();
+        const deltas = new Map();
+        const nonces = new Map();
+
+        for (const tx of block.transactions) {
+            if (tx.isReward) continue;
+
+            const id = txId(tx);
+            if (seen.has(id)) return fail('transacción duplicada');
+            seen.add(id);
+
+            if (tx.raw) {
+                if (!verifyExternalTransaction(tx)) return fail('firma EVM inválida');
+            } else {
+                if (this.requireSignature && !tx.signature) return fail('transacción sin firma');
+                if (tx.signature && !verifyTransaction(tx, tx.signature, tx.publicKey)) return fail('firma inválida');
+            }
+
+            const expectedNonce = (this.nonces.get(tx.from) || 0) + (nonces.get(tx.from) || 0);
+            if (Number(tx.nonce) !== expectedNonce) return fail(`nonce inválido para ${tx.from}`);
+            nonces.set(tx.from, (nonces.get(tx.from) || 0) + 1);
+
+            const fee = feeOf(Number(tx.amount));
+            const cost = Number(tx.amount) + fee;
+            const available = (this.balances.get(tx.from) || 0) + (deltas.get(tx.from) || 0);
+            if (available < cost) return fail('saldo insuficiente');
+            deltas.set(tx.from, (deltas.get(tx.from) || 0) - cost);
+            deltas.set(tx.to, (deltas.get(tx.to) || 0) + Number(tx.amount));
+        }
+
+        return { valid: true };
+    }
+
+    // Acepta una cadena recibida solo si tiene más trabajo acumulado y es
+    // válida de principio a fin. El estado se recalcula, no se confía en él.
+    replaceChain(blocks) {
+        if (!Array.isArray(blocks) || blocks.length < 2) return false;
+        if (this.baseHeight > 0) return false;
+        if (blocks[0].hash !== this.chain[0].hash) return false;
+        if (cumulativeWork(blocks) <= cumulativeWork(this.chain)) return false;
+
+        const scratch = new Blockchain(this.options);
+        for (let i = 1; i < blocks.length; i++) {
+            const check = scratch.validateBlock(blocks[i], scratch.getLatestBlock());
+            if (!check.valid) return false;
+            scratch.applyBlock(blocks[i]);
+        }
+
+        this.chain = blocks.map(block => block instanceof Block ? block : Block.fromJSON(block));
+        this.recomputeState();
+        this.dropConfirmedFromMempool();
+        return true;
+    }
+
+    recomputeState() {
+        // Poda: la cadena puede no empezar en el génesis. baseHeight es el
+        // índice del primer bloque conservado y baseWork el trabajo anterior.
+        this.baseHeight = 0;
+        this.baseWork = 0n;
+
+        this.balances = new Map();
+        this.nonces = new Map();
+        this.chainEmitted = 0;
+        this.chainBurned = 0;
+        this.difficulty = 1;
+
+        for (let i = 1; i < this.chain.length; i++) {
+            this.applyBlockState(this.chain[i]);
+            this.difficulty = nextDifficulty(this.chain.slice(0, i + 1), this.retarget);
+        }
+    }
+
+    dropConfirmedFromMempool() {
+        const onChain = new Set();
+        for (const block of this.chain) {
+            for (const tx of block.transactions) {
+                if (!tx.isReward) onChain.add(txId(tx));
+            }
+        }
+        this.pendingTransactions = this.pendingTransactions.filter(tx => !onChain.has(txId(tx)));
+    }
+
+    // ---------- consultas ----------
+
+    getChainWork() {
+        return this.baseWork + cumulativeWork(this.chain);
+    }
+
+    getHeight() {
+        return this.getLatestBlock().index;
+    }
+
+    getBlockReward() {
+        return blockRewardAt(this.getLatestBlock().index + 1);
+    }
+
+    getBlockRewardAt(blockIndex) {
+        return blockRewardAt(blockIndex);
+    }
+
+    getMiningPool() {
+        return this.appPool;
+    }
+
+    getTotalEmitted() {
+        return this.chainEmitted;
+    }
+
+    getTotalBurned() {
+        return this.chainBurned + this.appBurned;
+    }
+
+    getTotalSupply() {
+        return this.getTotalEmitted() - this.getTotalBurned();
+    }
+
+    getTokenomics() {
+        return {
+            ...TOKENOMICS,
+            chainId: CHAIN_ID,
+            blockTime: BLOCK_TIME,
+            decimals: DECIMALS,
+            totalEmitted: this.getTotalEmitted(),
+            totalBurned: this.getTotalBurned(),
+            totalSupply: this.getTotalSupply(),
+            miningPool: this.getMiningPool(),
+            nextBlockReward: this.getBlockReward(),
+            blocksPerYear: Math.round((365 * 24 * 3600) / BLOCK_TIME),
+            supplyCap: null
+        };
+    }
+
+    // Toda comisión de protocolo entra aquí: mitad se quema, mitad se paga al
+    // minero del siguiente bloque.
+    applyProtocolFee(amount) {
+        const fee = Number(amount) || 0;
+        if (fee <= 0) {
+            return { burned: 0, pooled: 0 };
+        }
+        const burned = fee * TOKENOMICS.burnShare;
+        const pooled = fee - burned;
+        this.appBurned += burned;
+        this.appPool += pooled;
+        return { burned, pooled };
+    }
+
+    burn(address, amount) {
+        const value = Number(amount);
+        if (!Number.isFinite(value) || value <= 0) {
+            throw new Error('Invalid amount');
+        }
+        const balance = this.getBalance(address);
+        if (balance < value) {
+            throw new Error('Insufficient balance');
+        }
+        this.balances.set(address, balance - value);
+        this.appBurned += value;
+        return this.getTotalBurned();
     }
 
     getBalance(address) {
         return this.balances.get(address) || 0;
     }
 
+    // Nonce que debe usar el cliente en su próxima transacción.
     getTransactionCount(address) {
-        return this.nonces.get(address) || 0;
+        return (this.nonces.get(address) || 0) + this.pendingCountBy(address);
     }
 
     getBlockByNumber(index) {
-        return this.chain[index];
+        return this.chain[index - this.baseHeight];
     }
 
     getBlockByHash(hash) {
         return this.chain.find(block => block.hash === hash);
     }
 
+    // Conserva los últimos `keep` bloques y acumula el trabajo descartado.
+    prune(keep) {
+        if (!Number.isInteger(keep) || keep < RETARGET_WINDOW + 1) return false;
+        if (this.chain.length <= keep + 1) return false;
+
+        const drop = this.chain.length - keep;
+        this.baseWork += cumulativeWork(this.chain.slice(0, drop));
+        this.chain = this.chain.slice(drop);
+        this.baseHeight = this.chain[0].index;
+        return true;
+    }
+
+    snapshot() {
+        return {
+            baseHeight: this.baseHeight,
+            baseWork: this.baseWork.toString(),
+            state: {
+                balances: [...this.balances.entries()],
+                nonces: [...this.nonces.entries()],
+                emitted: this.chainEmitted,
+                burned: this.chainBurned,
+                difficulty: this.difficulty,
+                appBurned: this.appBurned,
+                appPool: this.appPool
+            },
+            blocks: this.chain.map(block => block.toJSON())
+        };
+    }
+
+    // Carga un snapshot propio. Solo se confía en el estado si el fichero no
+    // empieza en el génesis; con la cadena completa se recalcula desde cero.
+    restore(snapshot) {
+        if (!snapshot || !Array.isArray(snapshot.blocks) || snapshot.blocks.length === 0) return false;
+
+        let blocks;
+        try {
+            blocks = snapshot.blocks.map(block => Block.fromJSON(block));
+        } catch (error) {
+            return false;
+        }
+
+        this.chain = blocks;
+        this.baseHeight = Number(snapshot.baseHeight) || blocks[0].index;
+        this.baseWork = BigInt(snapshot.baseWork || 0);
+
+        if (this.baseHeight === 0) {
+            this.recomputeState();
+        } else if (snapshot.state) {
+            this.balances = new Map(snapshot.state.balances);
+            this.nonces = new Map(snapshot.state.nonces);
+            this.chainEmitted = snapshot.state.emitted || 0;
+            this.chainBurned = snapshot.state.burned || 0;
+            this.difficulty = snapshot.state.difficulty || blocks[blocks.length - 1].difficulty;
+            this.appBurned = snapshot.state.appBurned || 0;
+            this.appPool = snapshot.state.appPool || 0;
+        }
+
+        this.dropConfirmedFromMempool();
+        return true;
+    }
+
     isValidChain() {
+        const scratch = new Blockchain(this.options);
+        if (this.baseHeight > 0) {
+            // Sin los bloques anteriores no se puede revalidar la derivación de
+            // dificultad del primero retenido; se confía en él (fichero local) y
+            // se valida todo lo demás.
+            scratch.chain = [this.chain[0]];
+            scratch.baseHeight = this.chain[0].index;
+            scratch.difficulty = this.chain[1] ? this.chain[1].difficulty : this.chain[0].difficulty;
+        }
         for (let i = 1; i < this.chain.length; i++) {
-            const currentBlock = this.chain[i];
-            const previousBlock = this.chain[i - 1];
-
-            if (currentBlock.previousHash !== previousBlock.hash) {
-                return false;
-            }
-
-            if (!currentBlock.hasValidHash()) {
-                return false;
-            }
+            const check = scratch.validateBlock(this.chain[i], scratch.getLatestBlock());
+            if (!check.valid) return false;
+            scratch.applyBlock(this.chain[i]);
         }
         return true;
     }
 }
 
-function _apply_blast_checksum(address) {
-    const prefix = '0xBLAST';
-    const addr = address.toLowerCase().replace(prefix.toLowerCase(), '');
-    const k = keccak('keccak256');
-    k.update(addr);
-    const hash = k.digest('hex');
-
-    let checksummed = prefix;
-    for (let i = 0; i < addr.length; i++) {
-        if (parseInt(hash[i], 16) >= 8) {
-            checksummed += addr[i].toUpperCase();
-        } else {
-            checksummed += addr[i];
-        }
-    }
-    return checksummed;
+function addressFromPrivateKey(privateKeyHex) {
+    return addresses.addressFromPrivateKey(privateKeyHex);
 }
 
 function generateKeyPair() {
-    const privateKey = randomBytes(32);
-    const publicKey = secp256k1.publicKeyCreate(privateKey, false).slice(1);
+    return addresses.generateKeyPair();
+}
 
-    const k = keccak('keccak256');
-    k.update(Buffer.from(publicKey));
-    const rawAddress = '0xBLAST' + k.digest('hex').slice(-34);
-    const address = _apply_blast_checksum(rawAddress);
-
-    return {
-        privateKey: privateKey.toString('hex'),
-        publicKey: publicKey.toString('hex'),
-        address: address
-    };
+function transactionDigest(transaction) {
+    const data = String(transaction.from) + String(transaction.to) + String(transaction.amount) + String(transaction.nonce);
+    return crypto.createHash('sha256').update(data).digest();
 }
 
 function signTransaction(transaction, privateKey) {
-    const txData = transaction.from + transaction.to + transaction.amount + transaction.nonce;
-    const hash = crypto.createHash('sha256').update(txData).digest();
-    const signature = secp256k1.sign(hash, Buffer.from(privateKey, 'hex'));
-    return signature.toString('hex');
+    const { signature } = secp256k1.ecdsaSign(transactionDigest(transaction), Buffer.from(privateKey, 'hex'));
+    return Buffer.from(signature).toString('hex');
 }
 
 function verifyTransaction(transaction, signature, publicKey) {
-    const txData = transaction.from + transaction.to + transaction.amount + transaction.nonce;
-    const hash = crypto.createHash('sha256').update(txData).digest();
-    return secp256k1.verify(hash, Buffer.from(signature, 'hex'), Buffer.from(publicKey, 'hex'));
+    if (!signature || !publicKey) return false;
+    try {
+        const sig = Buffer.from(signature, 'hex');
+        if (sig.length !== 64) return false;
+
+        // generateKeyPair entrega la clave sin el prefijo 0x04.
+        let pub = String(publicKey).replace(/^0x/, '');
+        if (pub.length === 128) pub = '04' + pub;
+
+        return secp256k1.ecdsaVerify(sig, transactionDigest(transaction), Buffer.from(pub, 'hex'));
+    } catch (error) {
+        return false;
+    }
 }
 
 module.exports = {
@@ -277,8 +773,29 @@ module.exports = {
     BLOCK_TIME,
     GAS_LIMIT,
     DECIMALS,
-    MAX_SUPPLY,
+    TOKENOMICS,
+    ZERO_ADDRESS,
+    GENESIS_TIMESTAMP,
+    MAX_TX_PER_BLOCK,
+    MAX_DIFFICULTY,
+    RETARGET_WINDOW,
+    blockRewardAt,
+    cumulativeWork,
+    nextDifficulty,
+    txId,
+    normalizeTransaction,
+    addressFromPrivateKey,
+    addressFromPublicKey: addresses.addressFromPublicKey,
+    toChecksumAddress: addresses.toChecksumAddress,
+    isValidAddress: addresses.isValidAddress,
     generateKeyPair,
     signTransaction,
-    verifyTransaction
+    verifyTransaction,
+    verifyExternalTransaction,
+    isTransactionSigned,
+    decodeRawTransaction: evmTx.decodeRawTransaction,
+    signLegacyTransaction: evmTx.signLegacyTransaction,
+    rlpEncode: evmTx.rlpEncode,
+    rlpDecode: evmTx.rlpDecode,
+    keccak256: evmTx.keccak256
 };

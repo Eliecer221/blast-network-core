@@ -1,0 +1,256 @@
+const net = require('net');
+const { P2PNode } = require('./node');
+const { generateKeyPair, signTransaction, Block, TOKENOMICS } = require('../blockchain');
+const { MAX_FRAME_BYTES } = require('./crypto');
+
+jest.setTimeout(15000);
+
+const nodes = [];
+
+async function makeNode(options = {}) {
+    const node = new P2PNode({ log: () => {}, ...options });
+    await node.listen(0, '127.0.0.1');
+    nodes.push(node);
+    return node;
+}
+
+function wait(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function waitFor(predicate, timeoutMs = 4000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+        if (predicate()) return true;
+        await wait(25);
+    }
+    return false;
+}
+
+function signedTx(from, to, amount, nonce, keys) {
+    const tx = { from, to, amount, nonce, timestamp: Date.now() };
+    tx.signature = signTransaction(tx, keys.privateKey);
+    tx.publicKey = keys.publicKey;
+    return tx;
+}
+
+afterEach(async () => {
+    while (nodes.length) {
+        const node = nodes.pop();
+        await node.close();
+    }
+});
+
+describe('transporte P2P', () => {
+    test('dos nodos completan el handshake cifrado y se ven', async () => {
+        const a = await makeNode();
+        const b = await makeNode();
+
+        b.connect('127.0.0.1', a.port);
+        const ok = await waitFor(() => a.getInfo().peers.length === 1 && b.getInfo().peers.length === 1);
+
+        expect(ok).toBe(true);
+        expect(a.getInfo().peers[0].nodeId).toBe(b.identity.nodeId);
+        expect(b.getInfo().peers[0].nodeId).toBe(a.identity.nodeId);
+    });
+
+    test('rechaza una conexión de otra red', async () => {
+        const a = await makeNode();
+        const other = await makeNode({ networkId: 9999 });
+
+        const peer = other.connect('127.0.0.1', a.port);
+        let timer;
+        const closed = await new Promise(resolve => {
+            timer = setTimeout(() => resolve('timeout'), 3000);
+            peer.once('close', reason => { clearTimeout(timer); resolve(reason); });
+        });
+
+        expect(closed).toMatch(/otra red/);
+        expect(a.getInfo().peers).toHaveLength(0);
+    });
+
+    test('corta la conexión ante un frame que excede el máximo', async () => {
+        const a = await makeNode();
+
+        const socket = net.connect({ host: '127.0.0.1', port: a.port });
+        let timer;
+        const closed = await new Promise(resolve => {
+            timer = setTimeout(() => resolve('timeout'), 3000);
+            const done = value => { clearTimeout(timer); resolve(value); };
+            socket.once('close', () => done('cerrado'));
+            socket.once('error', () => done('error'));
+            socket.once('connect', () => {
+                const header = Buffer.alloc(4);
+                header.writeUInt32BE(MAX_FRAME_BYTES + 1, 0);
+                socket.write(header);
+            });
+        });
+
+        expect(closed).not.toBe('timeout');
+        socket.destroy();
+    });
+
+    test('expulsa a un peer que supera el rate limit', async () => {
+        const a = await makeNode({ rateLimit: { messages: 10, windowMs: 10000 } });
+        const b = await makeNode();
+
+        b.connect('127.0.0.1', a.port);
+        await waitFor(() => a.getInfo().peers.length === 1);
+
+        const peer = [...b.peers][0];
+        for (let i = 0; i < 40; i++) peer.send({ type: 'ping' });
+
+        const banned = await waitFor(() => a.stats.banned > 0, 3000);
+        expect(banned).toBe(true);
+    });
+});
+
+describe('propagación de bloques y transacciones', () => {
+    test('un bloque minado se aplica en el otro nodo', async () => {
+        const a = await makeNode();
+        const b = await makeNode();
+        b.connect('127.0.0.1', a.port);
+        await waitFor(() => b.getInfo().peers.length === 1);
+
+        const miner = generateKeyPair();
+        a.miner = miner.address;
+        a.mineOnce();
+
+        const synced = await waitFor(() => b.getInfo().height === 1);
+        expect(synced).toBe(true);
+        expect(b.chain.getBalance(miner.address)).toBe(TOKENOMICS.initialReward);
+        expect(b.chain.getLatestBlock().hash).toBe(a.chain.getLatestBlock().hash);
+    });
+
+    test('una transacción firmada llega al mempool del otro nodo', async () => {
+        const a = await makeNode();
+        const b = await makeNode();
+        b.connect('127.0.0.1', a.port);
+        await waitFor(() => b.getInfo().peers.length === 1);
+
+        const miner = generateKeyPair();
+        a.miner = miner.address;
+        a.mineOnce();
+        await waitFor(() => b.getInfo().height === 1);
+
+        const tx = signedTx(miner.address, '0xBob', 5, 0, miner);
+        a.submitTransaction(tx);
+
+        const relayed = await waitFor(() => b.chain.pendingTransactions.length === 1);
+        expect(relayed).toBe(true);
+        expect(b.chain.pendingTransactions[0].signature).toBe(tx.signature);
+    });
+
+    test('la transacción minada en un nodo aparece en la cadena del otro', async () => {
+        const a = await makeNode();
+        const b = await makeNode();
+        b.connect('127.0.0.1', a.port);
+        await waitFor(() => b.getInfo().peers.length === 1);
+
+        const miner = generateKeyPair();
+        a.miner = miner.address;
+        a.mineOnce();
+        await waitFor(() => b.getInfo().height === 1);
+
+        const tx = signedTx(miner.address, '0xBob', 5, 0, miner);
+        a.submitTransaction(tx);
+        await waitFor(() => b.chain.pendingTransactions.length === 1);
+
+        b.miner = generateKeyPair().address;
+        b.mineOnce();
+        const synced = await waitFor(() => a.getInfo().height === 2);
+
+        expect(synced).toBe(true);
+        expect(a.chain.getBalance('0xBob')).toBe(5);
+        expect(b.chain.getBalance('0xBob')).toBe(5);
+        expect(a.chain.getTotalSupply()).toBeCloseTo(b.chain.getTotalSupply(), 9);
+        expect(a.chain.getLatestBlock().hash).toBe(b.chain.getLatestBlock().hash);
+    });
+
+    test('rechaza y expulsa a quien envía un bloque con reward inflado', async () => {
+        const victim = await makeNode();
+        const attacker = await makeNode();
+        attacker.connect('127.0.0.1', victim.port);
+        await waitFor(() => attacker.getInfo().peers.length === 1);
+
+        const index = 1;
+        const bad = new Block(index, Date.now(), [{
+            from: '0x0000000000000000000000000000000000000000',
+            to: '0xAtacante',
+            amount: 999999,
+            nonce: 0,
+            timestamp: Date.now(),
+            isReward: true,
+            emission: TOKENOMICS.initialReward,
+            feePool: 0
+        }], 1, '0xAtacante', victim.chain.getLatestBlock().hash);
+        bad.mineBlock(1);
+
+        attacker.broadcast({ type: 'block', block: bad.toJSON() });
+
+        const banned = await waitFor(() => victim.stats.banned > 0, 4000);
+        expect(banned).toBe(true);
+        expect(victim.chain.chain).toHaveLength(1);
+        expect(victim.chain.getBalance('0xAtacante')).toBe(0);
+    });
+});
+
+describe('sincronización y reorganización', () => {
+    test('el nodo con menos trabajo adopta la cadena más larga', async () => {
+        const a = await makeNode();
+        const b = await makeNode();
+
+        const minerA = generateKeyPair();
+        const minerB = generateKeyPair();
+
+        a.miner = minerA.address;
+        b.miner = minerB.address;
+
+        a.mineOnce();
+        a.mineOnce();
+        b.mineOnce();
+        b.mineOnce();
+        b.mineOnce();
+
+        expect(a.getInfo().height).toBe(2);
+        expect(b.getInfo().height).toBe(3);
+
+        b.connect('127.0.0.1', a.port);
+        const synced = await waitFor(() => a.getInfo().height === 3);
+
+        expect(synced).toBe(true);
+        expect(a.chain.getLatestBlock().hash).toBe(b.chain.getLatestBlock().hash);
+        expect(a.chain.getBalance(minerB.address)).toBe(36);
+        expect(a.chain.getBalance(minerA.address)).toBe(0);
+        expect(a.chain.isValidChain()).toBe(true);
+    });
+
+    test('el nodo con más trabajo no pide sincronizar con uno más corto', async () => {
+        const a = await makeNode();
+        const b = await makeNode();
+
+        const minerA = generateKeyPair().address;
+        a.miner = minerA;
+        b.miner = generateKeyPair().address;
+
+        a.mineOnce();
+        a.mineOnce();
+        a.mineOnce();
+        b.mineOnce();
+
+        const tipBefore = a.chain.getLatestBlock().hash;
+
+        b.connect('127.0.0.1', a.port);
+        await wait(600);
+
+        // A nunca adopta una cadena con menos trabajo.
+        expect(a.stats.synced).toBe(0);
+        expect(a.getInfo().height).toBe(3);
+        expect(a.chain.getLatestBlock().hash).toBe(tipBefore);
+        expect(a.chain.getBalance(minerA)).toBe(36);
+
+        // B sí adopta la cadena más pesada.
+        expect(b.getInfo().height).toBe(3);
+        expect(b.chain.getLatestBlock().hash).toBe(tipBefore);
+    });
+});

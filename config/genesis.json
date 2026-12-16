@@ -19,10 +19,16 @@
       "networkName": "BLAST",
       "symbol": "BLAST",
       "decimals": 18,
-      "maxSupply": "42000000000000000000000000",
-      "blockReward": "6250000000000000000",
-      "blockTime": 15,
-      "halvingInterval": 210000
+      "blockTime": 5,
+      "halvingInterval": 6307200,
+      "premine": "0",
+      "initialReward": "12000000000000000000",
+      "tailReward": "500000000000000000",
+      "feeRate": "0.01",
+      "burnShare": "0.5",
+      "supplyModel": "perpetual-emission",
+      "maxTxPerBlock": 10000,
+      "maxDifficulty": 4
     },
     "ethash": {},
     "clique": {
@@ -34,25 +40,25 @@
   "gasLimit": "0x1C9C380",
   "extraData": "0x0000000000000000000000000000000000000000000000000000000000000000BLAST_GENESIS_BY_YOZY_MATMO_CHIGKITO_yozymatmo@blast.network0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
   "alloc": {
-    "0xBLAST0000000000000000000000000000000001": {
-      "balance": "21000000000000000000000000",
-      "comment": "Master Wallet - Yozy Matmo Chigkito"
-    },
-    "0xBLAST0000000000000000000000000000000002": {
+    "0x0000000000000000000000000000000000000001": {
       "balance": "0",
-      "comment": "Mining Rewards Pool"
+      "comment": "Master Wallet - Yozy Matmo Chigkito (sin premine)"
     },
-    "0xBLAST0000000000000000000000000000000003": {
+    "0x0000000000000000000000000000000000000002": {
       "balance": "0",
-      "comment": "Staking Rewards Pool"
+      "comment": "Mining Rewards Pool (sin premine)"
     },
-    "0xBLAST0000000000000000000000000000000004": {
+    "0x0000000000000000000000000000000000000003": {
       "balance": "0",
-      "comment": "Development Fund"
+      "comment": "Staking Rewards Pool (sin premine)"
     },
-    "0xBLAST0000000000000000000000000000000005": {
+    "0x0000000000000000000000000000000000000004": {
       "balance": "0",
-      "comment": "Domain Registration Pool"
+      "comment": "Development Fund (sin premine)"
+    },
+    "0x0000000000000000000000000000000000000005": {
+      "balance": "0",
+      "comment": "Domain Registration Pool (sin premine)"
     }
   },
   "coinbase": "0x0000000000000000000000000000000000000000",

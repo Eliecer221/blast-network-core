@@ -420,7 +420,7 @@ class BlastColdWallet {
         this.requireUnlocked();
 
         const domainTx = {
-            to: '0xBLAST0000000000000000000000000000000100', // Registry contract
+            to: '0x0000000000000000000000000000000000000100', // Registry contract
             value: this.calculateDomainPrice(domainName),
             data: this.encodeDomainRegistration(domainName),
             type: 'DOMAIN_REGISTRATION'
@@ -622,10 +622,7 @@ class BlastColdWallet {
     }
 
     isValidAddress(address) {
-        console.log(`Validating address: '${address}' (Length: ${address.length})`);
-        const isValid = /^0x[a-zA-Z0-9]{40}$/.test(address);
-        console.log(`Regex match result: ${isValid}`);
-        return isValid;
+        return typeof address === 'string' && /^0x[0-9a-fA-F]{40}$/.test(address);
     }
 
     hashPin(pin) {
@@ -997,9 +994,9 @@ class BlastVaultCompanion {
 
         return {
             address,
-            balance: '21000000',
+            balance: '1200',
             symbol: 'BLAST',
-            usdValue: '210000000'
+            usdValue: '120'
         };
     }
 
@@ -1046,7 +1043,7 @@ class BlastNetworkIntegration {
         // Simular consulta de balance
         return {
             address,
-            balance: '21000000',
+            balance: '1200',
             symbol: 'BLAST',
             decimals: 18
         };
@@ -1133,7 +1130,7 @@ class CreatorMasterWallet extends BlastColdWallet {
             success: true,
             masterWallet: this.masterAddress,
             owner: this.creatorInfo.name,
-            balance: '21000000 BLAST',
+            balance: '1200 BLAST',
             security: 'MÁXIMA - Multi-sig 3/5 + Timelock 72h + Biometría'
         };
     }

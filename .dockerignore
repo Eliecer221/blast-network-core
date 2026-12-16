@@ -1,0 +1,11 @@
+node_modules
+npm-debug.log
+.git
+.gitignore
+devnet
+coverage
+*.test.js
+docs
+README.md
+AGENTS.md
+tmp-*

@@ -5,11 +5,10 @@ const WebSocket = require('ws');
 
 const CONFIG = {
     algorithm: 'BlastHash',
-    blockTime: 15,
+    blockTime: 5,
     initialDifficulty: 1,
-    initialReward: 50,
-    halvingInterval: 210000,
-    maxSupply: 42000000,
+    initialReward: 12,
+    halvingInterval: 6307200,
     memorySize: 128 * 1024 * 1024,
     rounds: 64
 };
@@ -163,10 +162,12 @@ class Miner {
 
     async submitWork(nonce, hash) {
         try {
+            // El cuarto parámetro identifica al minero que recibe el reward.
             await this.rpcCall('eth_submitWork', [
                 '0x' + nonce.toString(16),
                 hash,
-                this.currentBlock.header
+                this.currentBlock.header,
+                this.walletAddress
             ]);
         } catch (error) {
             throw error;

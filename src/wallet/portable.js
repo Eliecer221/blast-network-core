@@ -566,14 +566,14 @@ CARACTERISTICAS:
 
     signOfflineTransaction(txData, privateKey) {
         const txString = JSON.stringify(txData);
-        const hash = crypto.createHash('sha256').update(txString).digest('hex');
+        const hash = crypto.createHash('sha256').update(txString).digest();
 
         const privKeyBuffer = Buffer.from(privateKey, 'hex');
-        const signature = secp256k1.sign(hash, privKeyBuffer);
+        const { signature } = secp256k1.ecdsaSign(hash, privKeyBuffer);
 
         return {
             ...txData,
-            signature: signature.toString('hex'),
+            signature: Buffer.from(signature).toString('hex'),
             signedAt: new Date().toISOString()
         };
     }

@@ -1,18 +1,54 @@
 # BLAST Network
 
-Blockchain Layer 1 con PoW + PoS Híbrido
+Blockchain Layer 1 con emisión perpetua y economía circular ("rueda").
 
 ## Especificaciones
 
 | Parámetro | Valor |
 |-----------|-------|
-| Chain ID | 334070 |
+| Chain ID | 8888 |
 | Símbolo | BLAST |
 | Decimales | 18 |
-| Suministro Máximo | 42,000,000 BLAST |
-| Block Time | 15 segundos |
+| Premine | 0 (todo nace de la minería) |
+| Block Time | 5 segundos (17.280 bloques/día) |
+| Emisión inicial | 12 BLAST por bloque |
+| Halving | cada 6.307.200 bloques (1 año) |
+| Cola perpetua | 0,5 BLAST por bloque (nunca llega a 0) |
+| Suministro | Sin tope: neto = emitido − quemado |
+| Comisión | 1 % (50 % se quema, 50 % va al minero) |
+| Bloque | máx. 10.000 tx; dificultad con retarget cada 5 bloques |
 | Algoritmo | BlastHash |
-| Consenso | PoW + PoS Híbrido |
+| Consenso | PoW (prototipo) |
+
+## Tokenomics: la rueda
+
+Cada bloque **acuña** su emisión y cada comisión **destruye** una parte:
+
+```
+suministro(t+1) = suministro(t) + emisión(bloque) − quema(bloque)
+```
+
+- quema < emisión → inflación
+- quema = emisión → equilibrio
+- quema > emisión → deflación
+
+| Año | Emisión/bloque | Emitido ese año | Acumulado |
+|---|---|---|---|
+| 1 | 12 | 75,69 M | 75,69 M |
+| 2 | 6 | 37,84 M | 113,53 M |
+| 3 | 3 | 18,92 M | 132,45 M |
+| 4 | 1,5 | 9,46 M | 141,91 M |
+| 5 | 0,75 | 4,73 M | 146,64 M |
+| 6+ | 0,5 | 3,15 M/año | → |
+
+El primer año emite 207.360 BLAST al día: mucho para atraer mineros pronto,
+poco por bloque (12 BLAST cada 5 s) para que los pagos sean frecuentes y un
+minero pequeño cobre varias veces por hora. A partir del año 6 la cola emite
+3,15 M al año, un 2,1 % que baja cada año.
+
+Sin uso de la red no hay comisiones que quemar, así que la emisión es
+puramente inflacionaria. El equilibrio depende de la demanda real de dominios,
+NFTs, swaps y transferencias.
 
 ## Instalación
 
@@ -21,6 +57,12 @@ npm install
 ```
 
 ## Comandos
+
+### Tests
+
+```bash
+npm test
+```
 
 ### Iniciar Nodo RPC
 
@@ -46,28 +88,200 @@ npm run miner -- --wallet TU_DIRECCION --threads 8
 npm run explorer
 ```
 
+### Iniciar un nodo P2P
+
+```bash
+# nodo 1: escucha y mina cada 5 s
+npm run p2p -- --port 9333 --mine --key <clave_privada> --data chain.json
+
+# nodo 2: se conecta al primero y sincroniza
+npm run p2p -- --port 9334 --seeds 127.0.0.1:9333 --data chain2.json
+```
+
+### Crear una devnet con fondos
+
+```bash
+npm run devnet -- --supply 1000 --accounts 3
+```
+
+Mina bloques hasta superar el suministro pedido y deja el resultado en
+`devnet/`: `chain.json` (la cadena completa) y `accounts.json` (direcciones,
+claves y saldos). Los BLAST salen de minar, no de un premine: si pides 1000,
+el script mina 84 bloques y acaba con 1019,9 BLAST, de los que 0,1 están
+quemados por las transferencias de prueba.
+
+La cadena usa el retarget normal, así que un nodo la carga tal cual:
+
+```bash
+npm run p2p -- --port 9333 --data devnet/chain.json
+```
+
+`devnet/` está en `.gitignore` porque contiene claves privadas de desarrollo.
+
+### Validar el contrato
+
+```bash
+npm run verify-contract
+```
+
+Compila `src/contracts/BLASTToken.sol` y comprueba que sus constantes
+(emisión inicial, halving, cola perpetua, comisión y quema) coinciden con las
+del núcleo, que expone la interfaz esperada, que no usa `selfdestruct`,
+`delegatecall` ni `tx.origin`, y que el bytecode cabe en el límite EIP-170.
+Si el contrato y la cadena divergen, el script falla: es la comprobación que
+evita desplegar un token que reparte distinto que la red.
+
+## Red P2P
+
+Cada nodo valida por su cuenta: no hay un servidor de confianza. La cadena se
+elige por **trabajo acumulado**, no por longitud, y el estado (saldos, nonces,
+emitido, quemado) se recalcula desde los bloques en lugar de aceptarse.
+
+### Transporte
+
+El canal va cifrado de extremo a extremo desde el primer mensaje:
+
+1. El cliente abre la conexión y manda `hello` con su identidad (clave
+   pública), una clave efímera y un nonce.
+2. El servidor responde `hello_ack` con lo mismo y una firma sobre la
+   transcripción del handshake.
+3. El cliente verifica esa firma, deriva la clave de sesión y responde `auth`
+   firmado; el servidor lo verifica y la conexión queda establecida.
+
+La clave de sesión sale de un ECDH efímero (curva secp256k1) pasado por HKDF, así
+que hay confidencialidad y forward secrecy. El cifrado es AES-256-GCM con un
+contador por dirección: un frame repetido o reordenado rompe la autenticación y
+se corta la conexión. Las firmas de identidad impiden que alguien en medio se
+haga pasar por un nodo aunque intercepte el tráfico.
+
+### Límites
+
+| Defensa | Valor |
+|---|---|
+| Tamaño máximo de frame | 4 MB (se rechaza antes de reservar memoria) |
+| Peers simultáneos | 16 |
+| Timeout de handshake | 5 s |
+| Rate limit | 400 mensajes / 10 s por peer |
+| Ban por peer inválido | 10 min |
+| Bloque máximo | 10.000 transacciones |
+
+Un peer que manda un bloque con PoW inválido, un reward que no toca, una firma
+falsa o una cadena inválida se desconecta y se banea.
+
+### Consenso
+
+Antes de aceptar un bloque se comprueba: índice, `previousHash`, ventana de
+reloj (±2 min), dificultad esperada, PoW, que haya exactamente un reward al
+final, que la emisión siga el calendario, que el reward sea emisión + comisiones,
+firmas de todas las transacciones, secuencia de nonces y saldo suficiente.
+
+Un bloque que llega fuera de secuencia dispara una petición de cadena; si la
+cadena recibida tiene más trabajo y es válida de principio a fin, se adopta y se
+recalcula el estado. Una cadena con menos trabajo se ignora.
+
+### Poda y snapshots
+
+Con bloques cada 5 s la cadena crece ~10 MB/día. `--keep-blocks N` (o
+`KEEP_BLOCKS=N`) conserva solo los últimos N bloques y guarda el estado en un
+snapshot: saldos, nonces, emitido, quemado y trabajo acumulado. El nodo sigue
+minando y validando sobre esa base.
+
+Un nodo podado no puede revalidar la historia que ya no tiene, así que
+`replaceChain` (sincronización completa desde génesis) queda deshabilitado: se
+sincroniza hacia adelante con los bloques nuevos. Es el precio de no crecer sin
+freno.
+
+### Lo que todavía no hace
+
+No hay descubrimiento de peers fuera de las semillas y el PEX entre vecinos, ni
+NAT traversal, ni checkpoints firmados, ni clientes ligeros.
+
+## API RPC
+
+Métodos estándar (`eth_chainId`, `eth_getBalance`, `eth_sendTransaction`,
+`eth_getWork`, `eth_submitWork`) más los propios de la red:
+
+| Método | Descripción |
+|---|---|
+| `blast_getTokenomics` | Parámetros de emisión y estado de la rueda |
+| `blast_getSupply` | Emitido, quemado, suministro neto y pozo de comisiones |
+
+`eth_submitWork` requiere la dirección del minero como cuarto parámetro: el
+reward se acuña a su favor.
+
 ## Estructura del Proyecto
 
 ```
 src/
-├── blockchain/     # Núcleo de la blockchain
-├── wallet/        # Sistema de wallet CLI
-├── miner/         # Software de minería
-├── rpc/           # Servidor RPC
-├── explorer/      # Explorador de bloques
-├── contracts/     # Smart contracts
-├── domains/      # Sistema de dominios .BLAST
-└── utils/        # Utilidades
+├── blockchain/     # Núcleo: estado derivado, validación y fork-choice
+├── p2p/            # Red P2P: handshake cifrado, gossip y sincronización
+├── wallet/         # Sistema de wallet CLI
+├── miner/          # Software de minería
+├── rpc/            # Servidor RPC
+├── explorer/       # Explorador de bloques
+├── contracts/      # Smart contract BLASTToken (misma rueda)
+├── domains/        # Sistema de dominios .BLAST
+└── utils/          # Utilidades
 ```
 
 ## Configuración de Red
 
 ### Metamask
 
-- Network Name: BLAST Network
-- RPC URL: <http://localhost:8545>
-- Chain ID: 334070
-- Symbol: BLAST
+1. Arranca el nodo con RPC y minado:
+
+   ```bash
+   AUTO_MINE=1 CHAIN_FILE=./chain.json npm run rpc
+   ```
+
+2. MetaMask → Configuración → Redes → Añadir red manualmente:
+
+   | Campo | Valor |
+   |---|---|
+   | Nombre | BLAST Network |
+   | URL RPC | `http://localhost:8545` |
+   | Chain ID | `8888` |
+   | Símbolo | BLAST |
+
+3. Importa una cuenta con su clave privada (por ejemplo una de
+   `devnet/accounts.json`, o la que imprima el nodo al minar).
+
+El saldo aparece solo: BLAST es la moneda nativa de la red, no un token
+ERC-20, así que no hay que "importar token". Las direcciones son EVM
+estándar (`0x` + 40 hex con checksum EIP-55), las mismas que deriva MetaMask
+de la clave privada.
+
+Para enviar, MetaMask firma en local y manda los bytes por
+`eth_sendRawTransaction`; el nodo recupera el firmante, comprueba la firma y
+la encola como cualquier otra transacción. La comisión de red es el 1 % del
+importe (50 % se quema), además del gas simbólico que pide MetaMask.
+
+### Desplegar en un servidor
+
+Con Docker:
+
+```bash
+docker build -t blast-node .
+docker run -d -p 8545:8545 -v blast-data:/data blast-node
+```
+
+Variables de entorno:
+
+| Variable | Efecto |
+|---|---|
+| `PORT` | puerto HTTP (por defecto 8545) |
+| `AUTO_MINE=1` | mina un bloque cada 5 s |
+| `MINER_ADDRESS` | dirección que recibe el reward (si falta, se genera una) |
+| `CHAIN_FILE` | snapshot en disco; sin él, la cadena vive solo en memoria |
+| `KEEP_BLOCKS` | poda: conserva solo los últimos N bloques |
+
+`GET /health` devuelve altura, suministro y uptime, y el `HEALTHCHECK` del
+contenedor lo usa.
+
+En Render hay un `render.yaml` listo (`plan: free`). Con el plan free el
+servicio duerme tras ~15 min sin tráfico y no tiene disco: la cadena se
+reinicia en cada arranque. Para que crezca de verdad, usa una instancia de
+pago y descomenta el bloque `disk:` del `render.yaml`.
 
 ## Author
 

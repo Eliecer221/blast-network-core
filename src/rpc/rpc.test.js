@@ -1,0 +1,155 @@
+const http = require('http');
+
+const { app, server, blockchain } = require('./server');
+const { generateKeyPair, signLegacyTransaction, CHAIN_ID } = require('../blockchain');
+
+let baseUrl;
+
+function rpc(method, params = []) {
+    return new Promise((resolve, reject) => {
+        const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method, params });
+        const request = http.request(`${baseUrl}/`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }
+        }, (response) => {
+            let data = '';
+            response.on('data', chunk => { data += chunk; });
+            response.on('end', () => {
+                try {
+                    resolve(JSON.parse(data));
+                } catch (error) {
+                    reject(new Error(`respuesta no JSON: ${data.slice(0, 80)}`));
+                }
+            });
+        });
+        request.on('error', reject);
+        request.end(body);
+    });
+}
+
+function get(path) {
+    return new Promise((resolve, reject) => {
+        http.get(`${baseUrl}${path}`, (response) => {
+            let data = '';
+            response.on('data', chunk => { data += chunk; });
+            response.on('end', () => resolve(JSON.parse(data)));
+        }).on('error', reject);
+    });
+}
+
+const wei = (blast) => BigInt(Math.round(blast * 1e6)) * 10n ** 12n;
+
+beforeAll((done) => {
+    server.listen(0, '127.0.0.1', () => {
+        baseUrl = `http://127.0.0.1:${server.address().port}`;
+        done();
+    });
+});
+
+afterAll((done) => {
+    server.close(done);
+});
+
+describe('RPC compatible con MetaMask', () => {
+    test('identifica la red', async () => {
+        expect((await rpc('eth_chainId')).result).toBe('0x' + CHAIN_ID.toString(16));
+        expect((await rpc('net_version')).result).toBe(String(CHAIN_ID));
+        expect((await rpc('web3_clientVersion')).result).toMatch(/BLAST/);
+    });
+
+    test('/health responde con altura y suministro', async () => {
+        const health = await get('/health');
+        expect(health.status).toBe('ok');
+        expect(typeof health.blockNumber).toBe('number');
+        expect(typeof health.supply).toBe('number');
+    });
+
+    test('una cuenta desconocida tiene saldo cero', async () => {
+        const unknown = generateKeyPair().address;
+        expect((await rpc('eth_getBalance', [unknown, 'latest'])).result).toBe('0x0');
+        expect((await rpc('eth_getTransactionCount', [unknown, 'latest'])).result).toBe('0x0');
+    });
+
+    test('métodos de comisión y código', async () => {
+        expect((await rpc('eth_gasPrice')).result).toBe('0x1');
+        expect((await rpc('eth_maxPriorityFeePerGas')).result).toBe('0x1');
+        expect((await rpc('eth_getCode', ['0x' + '11'.repeat(20), 'latest'])).result).toBe('0x');
+        expect((await rpc('eth_syncing')).result).toBe(false);
+    });
+
+    test('un método inexistente devuelve -32601', async () => {
+        const response = await rpc('eth_doesNotExist');
+        expect(response.error.code).toBe(-32601);
+    });
+});
+
+describe('envío y confirmación de transacciones', () => {
+    const miner = generateKeyPair();
+    const recipient = generateKeyPair().address;
+
+    test('el minero recibe el reward de un bloque', async () => {
+        await rpc('eth_submitWork', ['0x0', '0x' + '0'.repeat(64), '0x' + '0'.repeat(64), miner.address]);
+
+        const balance = await rpc('eth_getBalance', [miner.address, 'latest']);
+        expect(BigInt(balance.result)).toBe(wei(12));
+    });
+
+    test('eth_sendTransaction sin firma se rechaza', async () => {
+        const response = await rpc('eth_sendTransaction', [{
+            from: miner.address,
+            to: recipient,
+            value: '0xde0b6b3a7640000'
+        }]);
+
+        expect(response.error).toBeDefined();
+        expect(response.error.message).toMatch(/firma/i);
+    });
+
+    test('una transacción cruda se acepta, se mina y deja recibo', async () => {
+        const nonce = Number((await rpc('eth_getTransactionCount', [miner.address, 'latest'])).result);
+        const raw = signLegacyTransaction({
+            privateKey: miner.privateKey,
+            nonce,
+            to: recipient,
+            value: 5n * 10n ** 18n,
+            chainId: CHAIN_ID
+        });
+
+        const sent = await rpc('eth_sendRawTransaction', [raw]);
+        expect(sent.error).toBeUndefined();
+        expect(sent.result).toMatch(/^0x[0-9a-f]{64}$/);
+
+        await rpc('eth_submitWork', ['0x0', '0x' + '0'.repeat(64), '0x' + '0'.repeat(64), miner.address]);
+
+        const receipt = (await rpc('eth_getTransactionReceipt', [sent.result])).result;
+        expect(receipt).not.toBeNull();
+        expect(receipt.status).toBe('0x1');
+        expect(receipt.from).toBe(miner.address);
+        expect(receipt.to).toBe(recipient);
+
+        const balance = await rpc('eth_getBalance', [recipient, 'latest']);
+        expect(BigInt(balance.result)).toBe(wei(5));
+    });
+
+    test('rechaza una transacción firmada para otra red', async () => {
+        const raw = signLegacyTransaction({
+            privateKey: miner.privateKey,
+            nonce: 99,
+            to: recipient,
+            value: 1n,
+            chainId: 1
+        });
+
+        const response = await rpc('eth_sendRawTransaction', [raw]);
+        expect(response.error.message).toMatch(/chainId/);
+    });
+
+    test('rechaza bytes que no son una transacción', async () => {
+        const response = await rpc('eth_sendRawTransaction', ['0xdeadbeef']);
+        expect(response.error).toBeDefined();
+    });
+
+    test('el estado de la cadena sigue siendo válido tras todo esto', () => {
+        expect(blockchain.isValidChain()).toBe(true);
+    });
+});

@@ -18,24 +18,40 @@ BLAST Network is an independent Layer 1 blockchain designed to provide a compreh
 |-----------|-------|
 | **Symbol** | BLAST |
 | **Chain ID** | 8888 |
-| **Max Supply** | 42,000,000 BLAST |
-| **Block Time** | 15 Seconds |
-| **Initial Reward** | 50 BLAST |
-| **Halving Interval** | 210,000 Blocks |
+| **Supply Model** | Emisión perpetua, sin tope duro |
+| **Block Time** | 5 Seconds (17,280 blocks/day) |
+| **Initial Reward** | 12 BLAST |
+| **Halving Interval** | 6,307,200 Blocks (1 year) |
+| **Tail Emission** | 0.5 BLAST per block (forever) |
+| **Block Limit** | 10,000 transactions |
+| **Premine** | 0 BLAST |
+| **Transaction Fee** | 1% (50% burned) |
 
 ## 3. Tokenomics
 
-- **Total Supply**: 42,000,000 BLAST.
-- **Genesis Allocation**: 21,000,000 BLAST (Founder/Master Wallet).
-- **Mining Reserve**: 21,000,000 BLAST (Distributed to miners).
+BLAST uses a circular ("wheel") model: every block mints new coins and every
+fee destroys a part of them. There is no hard cap and no premine.
+
+- **Net Supply** = `totalEmitted - totalBurned`.
+- **Emission**: 12 BLAST per block, halving every 6,307,200 blocks (one year
+  at 5-second blocks) until it reaches a permanent tail of 0.5 BLAST per block
+  (never zero).
+- **Schedule**: 75.69M in year 1, 113.53M by year 2, 146.64M by year 5, then
+  3.15M per year forever (2.1% and falling).
+- **No Premine**: the genesis block allocates nothing; 100% of the supply is
+  created by mining.
+- **Equilibrium**: if burned per block equals emitted per block, net supply is
+  stable. Above that, the network is deflationary; below, inflationary.
 
 ### Fee Distribution
 
 To ensure sustainability and growth:
 
-- **75%**: Rewards/Block creation.
-- **20%**: Mother Wallet (Development & Infrastructure).
-- **5%**: Buyback & Burn (Price stability).
+- **50%**: Burned (removed from supply).
+- **50%**: Mining pool (paid to the miner of the block that includes the fee).
+
+The wheel only holds if the network is used: with no activity there are no
+fees to burn and emission is purely inflationary (~2%/year at the tail).
 
 ## 4. Ecosystem Services
 

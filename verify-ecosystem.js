@@ -93,7 +93,14 @@ async function verifyEcosystem() {
         // But let's try a swap quote if possible. 
         // Looking at completeEcosystem.js, there is '/api/swap'.
 
+        // Sin premine hay que minar para que el usuario tenga saldo.
+        const TEST_USER = '0xEcosystemTestUser';
+        await makeRequest('/', 'POST', {
+            jsonrpc: '2.0', id: 1, method: 'blast_mineBlock', params: [TEST_USER]
+        });
+
         const swapRequest = {
+            user: TEST_USER,
             fromToken: 'ETH',
             toToken: 'BLAST',
             amount: 10,
@@ -110,10 +117,10 @@ async function verifyEcosystem() {
             // const feeAmount = amount * SWAP_FEE_PERCENT;
             // res.json({ ..., fee: feeAmount, ... })
 
-            if (swapResponse.fee === 0.04) {
+            if (swapResponse.swap && Math.abs(swapResponse.swap.fee - 0.04) < 1e-9) {
                 console.log('   ✅ Comisión de Swap es correcta (0.4% de 10 = 0.04)');
             } else {
-                console.error(`   ❌ ERROR: Comisión de Swap incorrecta. Recibido: ${swapResponse.fee}`);
+                console.error(`   ❌ ERROR: Comisión de Swap incorrecta. Recibido: ${swapResponse.swap && swapResponse.swap.fee}`);
             }
         } else {
             console.error('   ❌ ERROR: Endpoint de Swap falló.');

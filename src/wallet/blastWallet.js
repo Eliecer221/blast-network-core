@@ -493,8 +493,9 @@ function createMasterWallet() {
     console.log('  • Transferencia:   ' + FEES.TRANSFER + '% (GRATIS)');
     console.log('  • Staking:         ' + FEES.STAKING + '%');
     console.log('  • Bridge:          ' + FEES.BRIDGE + '%');
-    console.log('\n💰 Wallet Madre Receptora:');
-    console.log('   ' + MASTER_WALLET);
+    console.log('\n🛞 Red BLAST (rueda):');
+    console.log('   Emisión 100 BLAST/bloque → cola 0,6 (perpetua, sin premine)');
+    console.log('   Comisión on-chain 1% → 50% se quema / 50% al minero');
     console.log('\n' + '='.repeat(60));
     console.log('\n📦 Activos Soportados:');
     console.log('  • Tokens: ' + Object.keys(SUPPORTED_TOKENS).length);

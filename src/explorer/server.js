@@ -18,7 +18,9 @@ app.get('/', (req, res) => {
         latestHash: latestBlock.hash,
         totalTransactions: blockchain.chain.reduce((acc, b) => acc + b.transactions.length, 0),
         difficulty: latestBlock.difficulty,
-        miner: latestBlock.miner
+        miner: latestBlock.miner,
+        totalSupply: blockchain.getTotalSupply(),
+        totalBurned: blockchain.getTotalBurned()
     };
     
     res.render('index', { stats, blocks: blockchain.chain.slice(-10).reverse() });
@@ -83,11 +85,12 @@ app.get('/api/stats', (req, res) => {
     const latestBlock = blockchain.getLatestBlock();
     res.json({
         height: blockchain.chain.length - 1,
-        latestHash: latestBlockTransactions: blockchain.chain.hash,
-        total.reduce((acc, b) => acc + b.transactions.length, 0),
+        latestHash: latestBlock.hash,
+        totalTransactions: blockchain.chain.reduce((acc, b) => acc + b.transactions.length, 0),
         difficulty: latestBlock.difficulty,
         miner: latestBlock.miner,
-        timestamp: latestBlock.timestamp
+        timestamp: latestBlock.timestamp,
+        tokenomics: blockchain.getTokenomics()
     });
 });
 
@@ -162,6 +165,14 @@ const htmlTemplate = `
             <div class="stat-box">
                 <h3>Transacciones</h3>
                 <div class="value"><%= stats.totalTransactions %></div>
+            </div>
+            <div class="stat-box">
+                <h3>Suministro</h3>
+                <div class="value"><%= stats.totalSupply.toFixed(4) %></div>
+            </div>
+            <div class="stat-box">
+                <h3>Quemado</h3>
+                <div class="value"><%= stats.totalBurned.toFixed(4) %></div>
             </div>
             <div class="stat-box">
                 <h3>Último Bloque</h3>

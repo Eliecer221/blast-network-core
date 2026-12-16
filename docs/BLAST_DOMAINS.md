@@ -10,7 +10,7 @@ Crea un sistema completo de dominios blockchain con extensión .BLAST que incluy
 
 - Nombre completo: Eliecer Jose Depablos Miquilena
 - Email: <eliecerdepablos@gmail.com>
-- Wallet madre: 0xBLAST0000000000000000000000000000000001
+- Wallet madre: 0x0000000000000000000000000000000000000001
 - Rol: Fundador y Creador de BLAST Network
 
 **Función principal:** Plataforma principal y hub central de BLAST Network
@@ -84,7 +84,7 @@ Crea un sistema completo de dominios blockchain con extensión .BLAST que incluy
 
 - Nombre completo: Eliecer Jose Depablos Miquilena
 - Email: <eliecerdepablos@gmail.com>
-- Wallet madre: 0xBLAST0000000000000000000000000000000001
+- Wallet madre: 0x0000000000000000000000000000000000000001
 - Rol: Fundador y Creador de BLAST Network
 
 **Función principal:** Wallet oficial de BLAST Network

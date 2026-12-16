@@ -1,5 +1,6 @@
 const readline = require('readline');
 const { walletCore, FEES, MASTER_WALLET, SUPPORTED_TOKENS, MEMECOINS } = require('./blastWallet');
+const { TOKENOMICS } = require('../blockchain');
 
 const rl = readline.createInterface({
     input: process.stdin,
@@ -25,7 +26,11 @@ async function showBanner() {
 }
 
 async function showFees() {
-    console.log('\n📊 COMISIONES (Las más bajas del mercado):\n');
+    console.log('\n🛞 TOKENOMICS DE LA RED (rueda):\n');
+    console.log(`  • Emisión:   ${TOKENOMICS.initialReward} BLAST/bloque (halving cada ${TOKENOMICS.halvingInterval} → cola ${TOKENOMICS.tailReward})`);
+    console.log(`  • Comisión:  ${TOKENOMICS.feeRate * 100}% on-chain → ${TOKENOMICS.burnShare * 100}% se quema, ${(1 - TOKENOMICS.burnShare) * 100}% al minero`);
+    console.log('  • Premine:   0 (todo el suministro nace de la minería)\n');
+    console.log('📊 COMISIONES DE SERVICIO:\n');
     console.log('  ┌─────────────────────┬──────────┐');
     console.log('  │ Acción              │ Comisión │');
     console.log('  ├─────────────────────┼──────────┤');
@@ -36,7 +41,6 @@ async function showFees() {
     console.log('  │ 📈 Staking          │    2%    │');
     console.log('  │ 🌉 Bridge           │   0.3%   │');
     console.log('  └─────────────────────┴──────────┘\n');
-    console.log(`💰 Wallet Madre: ${MASTER_WALLET}\n`);
 }
 
 async function showMainMenu() {
@@ -339,10 +343,12 @@ async function showNetworkInfo() {
     
     console.log('  Chain ID:        8888');
     console.log('  Network:         BLAST Mainnet');
-    console.log('  Block Time:      15 segundos');
+    console.log('  Block Time:      5 segundos');
     console.log('  Símbolo:         BLAST');
     console.log('  Decimales:       18');
-    console.log('  Max Supply:      42,000,000 BLAST\n');
+    console.log(`  Emisión:         ${TOKENOMICS.initialReward} BLAST/bloque → cola ${TOKENOMICS.tailReward}`);
+    console.log(`  Halving:         cada ${TOKENOMICS.halvingInterval.toLocaleString('es-ES')} bloques`);
+    console.log('  Suministro:      sin tope (emitido - quemado)\n');
     
     console.log('📦 Activos soportados:');
     console.log(`   Tokens:         ${Object.keys(SUPPORTED_TOKENS).length}`);

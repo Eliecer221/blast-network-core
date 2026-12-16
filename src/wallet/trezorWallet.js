@@ -516,11 +516,11 @@ class TrezorStyleWallet {
         if (!this.isUnlocked()) throw new Error('Wallet bloqueada');
 
         const hash = crypto.createHash('sha256').update(message).digest();
-        const signature = secp256k1.sign(hash, Buffer.from(this.wallet.privateKey, 'hex'));
+        const { signature } = secp256k1.ecdsaSign(hash, Buffer.from(this.wallet.privateKey, 'hex'));
 
         return {
             message: message,
-            signature: signature.toString('hex'),
+            signature: Buffer.from(signature).toString('hex'),
             address: this.wallet.address
         };
     }

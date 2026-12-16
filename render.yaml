@@ -1,13 +1,23 @@
+# Despliegue en Render. El plan free duerme el servicio tras ~15 min sin
+# tráfico y no incluye disco: la cadena se reinicia en cada arranque. Para que
+# crezca de verdad, sube a una instancia de pago y descomenta el disco.
 services:
   - type: web
-    name: blockchain-blast
-    env: node
-    region: oregon
+    name: blast-node
+    runtime: docker
+    dockerfilePath: ./Dockerfile
     plan: free
-    buildCommand: npm install
-    startCommand: node src/wallet/webServer.js
+    healthCheckPath: /health
     envVars:
-      - key: NODE_ENV
-        value: production
-      - key: RECOVERY_WALLET
-        value: 0xb559d5fe73e7d4205db83b01a8b5f349345378fb
+      - key: AUTO_MINE
+        value: "1"
+      - key: KEEP_BLOCKS
+        value: "2000"
+      - key: CHAIN_FILE
+        value: /data/chain.json
+      # - key: MINER_ADDRESS
+      #   value: 0x...
+    # disk:
+    #   name: blast-data
+    #   mountPath: /data
+    #   sizeGB: 1

@@ -8,7 +8,24 @@ const helmet = require('helmet');
 const PORT = process.env.PORT || 8545;
 const CHAIN_ID = 8888;
 
+// Minero del nodo: recibe la emisión cuando no hay mineros externos.
+const AUTO_MINER = process.env.MINER_WALLET || '0x0000000000000000000000000000000000000000';
+
 const blockchain = new Blockchain();
+
+// Saldos internos en BLAST; el RPC habla wei.
+function toWei(amount) {
+    const micro = BigInt(Math.round((Number(amount) || 0) * 1e6));
+    return micro * 10n ** 12n;
+}
+
+function fromWei(value) {
+    if (value === undefined || value === null || value === '') return 0;
+    if (typeof value === 'number') return value / 1e18;
+    const text = String(value).trim();
+    if (text.startsWith('0x') || text.startsWith('0X')) return Number(BigInt(text)) / 1e18;
+    return Number(text) / 1e18;
+}
 
 const app = express();
 app.use(helmet());
@@ -37,8 +54,8 @@ console.log(`
 📋 CONFIGURACIÓN:
    • Chain ID:      ${CHAIN_ID}
    • Network:      BLAST Mainnet
-   • Block Time:   15 segundos
-   • Max Supply:   42,000,000 BLAST
+   • Block Time:   5 segundos
+   • Emisión:      perpetua (cola 0,5 BLAST/bloque)
    • Algorithm:    BlastHash (PoW+PoS)
 
 🌐 CONEXIONES:
@@ -53,9 +70,10 @@ console.log(`
    • blast_getInfo      - Información de la red
    • blast_mineBlock    - Minar un bloque
 
-💰 CUENTA MAESTRA:
-   • Dirección: ${'0x0F45711A8AB6393A504157F1DF327CED7231987B'}
-   • Balance:   ${blockchain.getBalance('0x0F45711A8AB6393A504157F1DF327CED7231987B') / 1e18} BLAST
+🛞 TOKENOMICS (rueda):
+   • Emisión:     ${blockchain.getTokenomics().initialReward} BLAST/bloque → cola ${blockchain.getTokenomics().tailReward}
+   • Comisión:    ${blockchain.getTokenomics().feeRate * 100}% (${blockchain.getTokenomics().burnShare * 100}% quema)
+   • Suministro:  ${blockchain.getTokenomics().totalSupply} BLAST (sin premine)
 
 🧱 BLOQUE GÉNESIS:
    • Hash: ${blockchain.chain[0].hash.substring(0, 20)}...
@@ -115,8 +133,7 @@ const rpcMethods = {
     },
     eth_getBalance: (params) => {
         const address = params[0];
-        const balance = blockchain.getBalance(address);
-        return '0x' + balance.toString(16);
+        return '0x' + toWei(blockchain.getBalance(address)).toString(16);
     },
     eth_call: (params) => '0x',
     eth_sendTransaction: (params) => {
@@ -125,8 +142,10 @@ const rpcMethods = {
             const txData = {
                 from: tx.from,
                 to: tx.to,
-                amount: parseFloat(tx.value || '0x0', 16),
-                nonce: parseInt(tx.nonce || '0x0', 16),
+                amount: fromWei(tx.value),
+                nonce: tx.nonce === undefined
+                    ? blockchain.getTransactionCount(tx.from)
+                    : (typeof tx.nonce === 'number' ? tx.nonce : parseInt(tx.nonce, 16)),
                 timestamp: Date.now(),
                 data: tx.data || '0x'
             };
@@ -145,9 +164,12 @@ const rpcMethods = {
         return [header, '0x' + '00'.repeat(32), target];
     },
     eth_submitWork: (params) => {
-        const [nonce, hash, header] = params;
-        console.log(`\n⛏️ Nuevo bloque minado! Nonce: ${nonce}`);
-        blockchain.minePendingTransactions('0x0F45711A8AB6393A504157F1DF327CED7231987B');
+        const [nonce, hash, header, miner] = params;
+        if (!miner) {
+            throw { code: -32602, message: 'eth_submitWork requiere la dirección del minero como cuarto parámetro' };
+        }
+        console.log(`\n⛏️ Nuevo bloque propuesto! Nonce: ${nonce} minero: ${miner}`);
+        blockchain.minePendingTransactions(miner);
         return true;
     },
     eth_getTransactionReceipt: () => null,
@@ -159,12 +181,11 @@ const rpcMethods = {
         currentBlock: blockchain.chain.length - 1,
         totalTransactions: blockchain.chain.reduce((acc, b) => acc + b.transactions.length, 0),
         difficulty: blockchain.difficulty,
-        masterWallet: '0x0F45711A8AB6393A504157F1DF327CED7231987B',
-        maxSupply: 42000000,
-        symbol: 'BLAST'
+        symbol: 'BLAST',
+        tokenomics: blockchain.getTokenomics()
     }),
     blast_mineBlock: (params) => {
-        const minerAddress = params[0] || '0x0F45711A8AB6393A504157F1DF327CED7231987B';
+        const minerAddress = params[0] || AUTO_MINER;
         const block = blockchain.minePendingTransactions(minerAddress);
         return {
             blockNumber: block.index,
@@ -251,7 +272,7 @@ wss.on('connection', (ws) => {
 // Mining loop
 setInterval(() => {
     if (blockchain.pendingTransactions.length > 0) {
-        blockchain.minePendingTransactions('0x0F45711A8AB6393A504157F1DF327CED7231987B');
+        blockchain.minePendingTransactions(AUTO_MINER);
         console.log(`⛏️ Bloque minado! #${blockchain.chain.length - 1}`);
     }
 }, 30000);

@@ -96,10 +96,10 @@ async function startAll() {
    curl -X POST http://localhost:8545 -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}'
 
    # Obtener balance:
-   curl -X POST http://localhost:8545 -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","method":"eth_getBalance","params":["0xBLAST0000000000000000000000000000000001","latest"],"id":1}'
+   curl -X POST http://localhost:8545 -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","method":"eth_getBalance","params":["0x0000000000000000000000000000000000000001","latest"],"id":1}'
 
    # Mine un bloque:
-   curl -X POST http://localhost:8545 -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","method":"blast_mineBlock","params":["0xBLAST0000000000000000000000000000000001"],"id":1}'
+   curl -X POST http://localhost:8545 -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","method":"blast_mineBlock","params":["0x0000000000000000000000000000000000000001"],"id":1}'
 
 🛑 Para detener todos los servicios presiona Ctrl+C
 `);

@@ -4,8 +4,9 @@ const WebSocket = require('ws');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
-const { Blockchain } = require('../blockchain');
+const { Blockchain, Block, BLOCK_TIME, decodeRawTransaction, isValidAddress } = require('../blockchain');
 const crypto = require('crypto');
+const fs = require('fs');
 
 const app = express();
 const server = http.createServer(app);
@@ -14,7 +15,80 @@ const wss = new WebSocket.Server({ server });
 const PORT = process.env.PORT || 8545;
 const CHAIN_ID = 8888;
 
-const blockchain = new Blockchain();
+const CHAIN_FILE = process.env.CHAIN_FILE || null;
+const AUTO_MINE = process.env.AUTO_MINE === '1';
+const MINER_ADDRESS = process.env.MINER_ADDRESS || null;
+const KEEP_BLOCKS = Number(process.env.KEEP_BLOCKS) || 0;
+
+// El RPC exige firma: una transacción sin firmar no puede mover fondos de
+// una dirección ajena aunque el cliente ponga el `from` que quiera.
+const blockchain = new Blockchain({ requireSignature: true });
+
+// Índice hash → bloque, para recibos y consultas por hash de transacción.
+let txIndexCache = { length: -1, map: new Map() };
+function txIndex() {
+    if (txIndexCache.length === blockchain.chain.length) return txIndexCache.map;
+
+    const map = new Map();
+    blockchain.chain.forEach((block, blockNumber) => {
+        block.transactions.forEach((tx, index) => {
+            for (const key of [tx.hash, txId(tx)]) {
+                if (key) map.set(String(key).toLowerCase().replace(/^0x/, ''), { block, blockNumber, index, tx });
+            }
+        });
+    });
+    txIndexCache = { length: blockchain.chain.length, map };
+    return map;
+}
+
+function txId(tx) {
+    if (tx.hash) return String(tx.hash).replace(/^0x/, '');
+    return crypto.createHash('sha256').update(JSON.stringify(tx)).digest('hex');
+}
+
+function saveChain() {
+    if (!CHAIN_FILE) return;
+    try {
+        if (KEEP_BLOCKS) blockchain.prune(KEEP_BLOCKS);
+        const payload = JSON.stringify(blockchain.snapshot());
+        fs.writeFileSync(`${CHAIN_FILE}.tmp`, payload);
+        fs.renameSync(`${CHAIN_FILE}.tmp`, CHAIN_FILE);
+    } catch (error) {
+        console.error(`no se pudo guardar ${CHAIN_FILE}: ${error.message}`);
+    }
+}
+
+function loadChain() {
+    if (!CHAIN_FILE || !fs.existsSync(CHAIN_FILE)) return;
+    try {
+        const snapshot = JSON.parse(fs.readFileSync(CHAIN_FILE, 'utf8'));
+        const adopted = blockchain.restore(snapshot);
+        console.log(adopted
+            ? `cadena cargada desde ${CHAIN_FILE}: altura ${blockchain.getHeight()}`
+            : `${CHAIN_FILE} no es válido; se ignora`);
+    } catch (error) {
+        console.error(`no se pudo cargar ${CHAIN_FILE}: ${error.message}`);
+    }
+}
+
+loadChain();
+
+// Los saldos internos están en BLAST; el RPC habla wei como Ethereum.
+// Se redondea a 6 decimales para no perder precisión con floats.
+function toWeiHex(amount) {
+    const micro = BigInt(Math.round((Number(amount) || 0) * 1e6));
+    return '0x' + (micro * 10n ** 12n).toString(16);
+}
+
+function fromWeiToBlast(value) {
+    if (value === undefined || value === null || value === '') return 0;
+    if (typeof value === 'number') return value / 1e18;
+    const text = String(value).trim();
+    if (text.startsWith('0x') || text.startsWith('0X')) {
+        return Number(BigInt(text)) / 1e18;
+    }
+    return Number(text) / 1e18;
+}
 
 app.use(helmet());
 app.use(cors());
@@ -42,7 +116,13 @@ app.get('/', (req, res) => {
 });
 
 app.get('/health', (req, res) => {
-    res.json({ status: 'ok', blockNumber: blockchain.chain.length });
+    res.json({
+        status: 'ok',
+        blockNumber: blockchain.getHeight(),
+        supply: blockchain.getTotalSupply(),
+        peers: 0,
+        uptime: Math.floor(process.uptime())
+    });
 });
 
 const rpcMethods = {
@@ -104,8 +184,7 @@ const rpcMethods = {
 
     eth_getBalance: (params) => {
         const address = params[0];
-        const balance = blockchain.getBalance(address);
-        return '0x' + balance.toString(16);
+        return toWeiHex(blockchain.getBalance(address));
     },
 
     eth_call: (params) => {
@@ -116,22 +195,33 @@ const rpcMethods = {
         const tx = params[0];
 
         try {
+            if (!tx.signature) {
+                throw {
+                    code: -32000,
+                    message: 'eth_sendTransaction requiere firma. Usa eth_sendRawTransaction '
+                        + '(MetaMask) o incluye signature y publicKey.'
+                };
+            }
+
             const txData = {
                 from: tx.from,
                 to: tx.to,
-                amount: parseFloat(tx.value || '0x0', 16),
-                nonce: parseInt(tx.nonce || '0x0', 16),
+                amount: fromWeiToBlast(tx.value),
+                nonce: tx.nonce === undefined
+                    ? blockchain.getTransactionCount(tx.from)
+                    : (typeof tx.nonce === 'number' ? tx.nonce : parseInt(tx.nonce, 16)),
                 timestamp: Date.now(),
-                data: tx.data || '0x'
+                data: tx.data || '0x',
+                signature: tx.signature,
+                publicKey: tx.publicKey
             };
 
-            blockchain.addTransaction(txData);
-
-            const txHash = crypto.createHash('sha256')
+            txData.hash = '0x' + crypto.createHash('sha256')
                 .update(JSON.stringify(txData))
                 .digest('hex');
+            blockchain.addTransaction(txData);
 
-            return '0x' + txHash;
+            return txData.hash;
         } catch (error) {
             throw { code: -32000, message: error.message };
         }
@@ -145,26 +235,112 @@ const rpcMethods = {
         return [header, '0x' + '00'.repeat(32), target];
     },
 
+    // El minero debe enviar su dirección como cuarto parámetro: el reward se
+    // acuña a su favor (antes se acreditaba siempre a la wallet madre).
     eth_submitWork: (params) => {
-        const [nonce, hash, header] = params;
+        const [nonce, hash, header, miner] = params;
 
-        console.log(`\n[MINERO] Nuevo bloque propuesto!`);
+        if (!miner) {
+            throw { code: -32602, message: 'eth_submitWork requiere la dirección del minero como cuarto parámetro' };
+        }
+
+        console.log(`\n[MINERO] Nuevo bloque propuesto por ${miner}`);
         console.log(`Nonce: ${nonce}`);
 
-        blockchain.minePendingTransactions('0x0F45711A8AB6393A504157F1DF327CED7231987B');
+        const block = blockchain.minePendingTransactions(miner);
+        saveChain();
+        const rewardTx = block.transactions.find(tx => tx.isReward);
+        console.log(`[BLOQUE] #${block.index} acuñado: ${rewardTx.amount} BLAST (emisión ${rewardTx.emission} + comisiones ${rewardTx.feePool})`);
 
         return true;
     },
 
-    eth_getTransactionReceipt: (params) => {
-        return null;
+    // MetaMask firma en local y manda los bytes RLP. Aquí se recupera el
+    // firmante y se encola la transacción como cualquier otra.
+    eth_sendRawTransaction: (params) => {
+        const raw = params[0];
+        if (typeof raw !== 'string' || !raw.startsWith('0x')) {
+            throw { code: -32602, message: 'raw transaction inválida' };
+        }
+
+        const decoded = decodeRawTransaction(raw);
+        if (decoded.chainId !== null && decoded.chainId !== CHAIN_ID) {
+            throw { code: -32000, message: `chainId incorrecto: ${decoded.chainId}` };
+        }
+        if (!decoded.to) {
+            throw { code: -32000, message: 'solo se admiten transferencias (sin despliegue de contratos)' };
+        }
+
+        blockchain.addTransaction({
+            from: decoded.from,
+            to: decoded.to,
+            amount: Number(decoded.value) / 1e18,
+            nonce: decoded.nonce,
+            timestamp: Date.now(),
+            raw,
+            hash: decoded.hash
+        });
+
+        return decoded.hash;
     },
+
+    eth_getTransactionReceipt: (params) => {
+        const hash = String(params[0] || '').toLowerCase().replace(/^0x/, '');
+        const found = txIndex().get(hash);
+        if (!found) return null;
+
+        const { block, blockNumber, index, tx } = found;
+        const success = true;
+        return {
+            transactionHash: '0x' + hash,
+            transactionIndex: '0x' + index.toString(16),
+            blockHash: '0x' + block.hash,
+            blockNumber: '0x' + blockNumber.toString(16),
+            from: tx.from,
+            to: tx.to,
+            cumulativeGasUsed: '0x5208',
+            gasUsed: '0x5208',
+            effectiveGasPrice: '0x1',
+            contractAddress: null,
+            logs: [],
+            logsBloom: '0x' + '00'.repeat(256),
+            status: success ? '0x1' : '0x0',
+            type: '0x0'
+        };
+    },
+
+    eth_gasPrice: () => '0x1',
+    eth_maxPriorityFeePerGas: () => '0x1',
+    eth_feeHistory: (params) => {
+        const count = Math.min(Number(params[0] ? parseInt(params[0], 16) : 1) || 1, 16);
+        const oldest = Math.max(0, blockchain.chain.length - count - 1);
+        return {
+            oldestBlock: '0x' + oldest.toString(16),
+            baseFeePerGas: new Array(count + 1).fill('0x0'),
+            gasUsedRatio: new Array(count).fill(0),
+            reward: new Array(count).fill(['0x1'])
+        };
+    },
+    eth_getCode: () => '0x',
+    eth_getStorageAt: () => '0x' + '00'.repeat(32),
+    eth_syncing: () => false,
+    eth_accounts: () => [],
+    eth_coinbase: () => MINER_ADDRESS || '0x' + '00'.repeat(20),
 
     eth_estimateGas: (params) => {
         return '0x' + (21000).toString(16);
     },
 
-    eth_chainId: () => '0x' + CHAIN_ID.toString(16)
+    eth_chainId: () => '0x' + CHAIN_ID.toString(16),
+
+    blast_getTokenomics: () => blockchain.getTokenomics(),
+
+    blast_getSupply: () => ({
+        totalEmitted: blockchain.getTotalEmitted(),
+        totalBurned: blockchain.getTotalBurned(),
+        totalSupply: blockchain.getTotalSupply(),
+        miningPool: blockchain.getMiningPool()
+    })
 };
 
 app.post('/', (req, res) => {
@@ -190,9 +366,16 @@ wss.on('connection', (ws) => {
             const data = JSON.parse(message);
             const { jsonrpc, method, params, id } = data;
 
-            if (rpcMethods[method]) {
+            if (!rpcMethods[method]) {
+                ws.send(JSON.stringify({ jsonrpc: '2.0', error: { code: -32601, message: 'Method not found' }, id }));
+                return;
+            }
+
+            try {
                 const result = rpcMethods[method](params || []);
                 ws.send(JSON.stringify({ jsonrpc: '2.0', result, id }));
+            } catch (error) {
+                ws.send(JSON.stringify({ jsonrpc: '2.0', error: { code: error.code || -32000, message: error.message || String(error) }, id }));
             }
         } catch (error) {
             ws.send(JSON.stringify({ jsonrpc: '2.0', error: { code: -32700, message: 'Parse error' }, id: null }));
@@ -202,7 +385,26 @@ wss.on('connection', (ws) => {
     ws.send(JSON.stringify({ jsonrpc: '2.0', result: { version: '1.0.0' }, id: null }));
 });
 
+// Modo autónomo: un solo proceso sirve RPC, mina y persiste. Es lo que se
+// despliega en un contenedor.
+let autoMineTimer = null;
+function startAutoMining() {
+    if (!AUTO_MINE) return;
+    const miner = MINER_ADDRESS || require('../blockchain').generateKeyPair().address;
+    console.log(`Auto-minado activo: reward a ${miner} cada ${BLOCK_TIME} s`);
+    autoMineTimer = setInterval(() => {
+        try {
+            blockchain.minePendingTransactions(miner);
+            saveChain();
+        } catch (error) {
+            console.error(`fallo al minar: ${error.message}`);
+        }
+    }, BLOCK_TIME * 1000);
+}
+
+function start() {
 server.listen(PORT, () => {
+    const info = blockchain.getTokenomics();
     console.log('\n========================================');
     console.log('    BLAST NETWORK RPC SERVER           ');
     console.log('========================================');
@@ -210,7 +412,27 @@ server.listen(PORT, () => {
     console.log(`  HTTP: http://localhost:${PORT}`);
     console.log(`  WS:   ws://localhost:${PORT}`);
     console.log(`Chain ID: ${CHAIN_ID}`);
+    console.log('----------------------------------------');
+    console.log(`Emisión inicial:  ${info.initialReward} BLAST/bloque`);
+    console.log(`Halving cada:     ${info.halvingInterval} bloques`);
+    console.log(`Cola perpetua:    ${info.tailReward} BLAST/bloque`);
+    console.log(`Comisión:         ${info.feeRate * 100}% (${info.burnShare * 100}% quema)`);
+    console.log(`Suministro neto:  ${info.totalSupply} BLAST`);
     console.log('========================================\n');
+    startAutoMining();
 });
 
-module.exports = { app, server, blockchain };
+for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.on(signal, () => {
+        if (autoMineTimer) clearInterval(autoMineTimer);
+        saveChain();
+        server.close(() => process.exit(0));
+    });
+}
+
+return { app, server, wss, blockchain, saveChain };
+}
+
+if (require.main === module) start();
+
+module.exports = { app, server, blockchain, start, saveChain };
