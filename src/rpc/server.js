@@ -113,6 +113,9 @@ function formatBlock(block, fullTransactions) {
     };
 }
 
+let restoredBlocks = 0;
+let lastSaveAt = null;
+
 function saveChain() {
     if (!CHAIN_FILE) return;
     try {
@@ -124,6 +127,7 @@ function saveChain() {
         const payload = JSON.stringify(blockchain.snapshot());
         fs.writeFileSync(`${CHAIN_FILE}.tmp`, payload);
         fs.renameSync(`${CHAIN_FILE}.tmp`, CHAIN_FILE);
+        lastSaveAt = new Date().toISOString();
     } catch (error) {
         console.error(`no se pudo guardar ${CHAIN_FILE}: ${error.message}`);
     }
@@ -134,6 +138,10 @@ function loadChain() {
     try {
         const snapshot = JSON.parse(fs.readFileSync(CHAIN_FILE, 'utf8'));
         const adopted = blockchain.restore(snapshot);
+        if (adopted) {
+            restoredBlocks = blockchain.getHeight();
+            lastSaveAt = new Date(fs.statSync(CHAIN_FILE).mtimeMs).toISOString();
+        }
         console.log(adopted
             ? `cadena cargada desde ${CHAIN_FILE}: altura ${blockchain.getHeight()}`
             : `${CHAIN_FILE} no es válido; se ignora`);
@@ -246,7 +254,7 @@ app.get('/health', (req, res) => {
         supply: blockchain.getTotalSupply(),
         peers: 0,
         uptime: Math.floor(process.uptime()),
-        storage: describeStorage(CHAIN_FILE)
+        storage: describeStorage(CHAIN_FILE, { restoredBlocks, lastSaveAt })
     });
 });
 

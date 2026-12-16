@@ -34,9 +34,8 @@ function createAppApi({ blockchain }) {
     function storageLabel() {
         const storage = describeStorage(process.env.CHAIN_FILE);
 
-        if (storage.mode === 'disk') return `en disco persistente (${storage.path})`;
-        if (storage.mode === 'ephemeral') return `en el contenedor (${storage.path}): se pierde al reiniciar`;
-        return 'en memoria: se pierde al reiniciar';
+        if (storage.mode === 'memory') return 'en memoria: se pierde al reiniciar';
+        return `${storage.path} · ${storage.mount ? 'sobre un montaje' : 'dentro del contenedor'}`;
     }
 
     function domainList() {

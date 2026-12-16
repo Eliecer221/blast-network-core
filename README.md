@@ -281,17 +281,29 @@ DOMAINS_FILE  /data/domains.json   dominios y registros
 `GET /health` informa dónde están los datos, sin adornos:
 
 ```json
-"storage": { "mode": "ephemeral", "path": "/data/chain.json", "persistent": false }
+"storage": {
+  "mode": "file",
+  "path": "/data/chain.json",
+  "mount": true,
+  "restoredBlocks": 22,
+  "lastSaveAt": "2026-12-16T18:30:00.000Z"
+}
 ```
 
-- `memory`: no hay `CHAIN_FILE`, todo vive en RAM.
-- `ephemeral`: hay fichero, pero está en el contenedor. Se pierde al reiniciar.
-- `disk`: el fichero está sobre un montaje real y sobrevive a los despliegues.
+- `mode: "memory"` no hay `CHAIN_FILE`: todo vive en RAM.
+- `mode: "file"` hay fichero en `path`.
+- `mount` dice si la carpeta es un punto de montaje. **No garantiza nada**: un
+  volumen temporal también es un montaje.
+- `restoredBlocks` es el dato que no engaña: cuántos bloques se cargaron del
+  fichero en este arranque. Si tras un despliegue sigue siendo mayor que cero,
+  la persistencia funciona. Si vuelve a cero, los datos se perdieron.
+- `lastSaveAt` es la última escritura correcta.
 
-En Render, `disk` exige una instancia de pago. El plan free no admite discos, así
-que hoy la producción arranca en `ephemeral`. Para activarlo: sube el servicio a
-Starter, añade un disco de 1 GB montado en `/data` y define `DOMAINS_FILE`. El
-bloque está preparado y comentado en `render.yaml`.
+En Render, un disco real exige una instancia de pago: el plan free no los
+admite, así que hoy la producción arranca en cero en cada despliegue. Para
+activarlo: sube el servicio a Starter, añade un disco de 1 GB montado en
+`/data` y define `DOMAINS_FILE`. El bloque está preparado y comentado en
+`render.yaml`.
 
 El estado reconstruido desde los bloques no incluye los cambios hechos por la
 app (quemas de dominios, comisión al minero). Se guardan como deltas por
