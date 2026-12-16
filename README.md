@@ -2,6 +2,8 @@
 
 Blockchain Layer 1 con emisión perpetua y economía circular ("rueda").
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Eliecer221/blast-network-core)
+
 ## Especificaciones
 
 | Parámetro | Valor |

@@ -9,8 +9,8 @@ RUN npm ci --omit=dev
 COPY src ./src
 COPY config ./config
 
+# Sin PORT fijo: Render inyecta el suyo y el código ya usa 8545 por defecto.
 ENV NODE_ENV=production \
-    PORT=8545 \
     AUTO_MINE=1 \
     CHAIN_FILE=/data/chain.json \
     KEEP_BLOCKS=2000
