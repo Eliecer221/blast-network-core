@@ -3,8 +3,9 @@ const path = require('path');
 const express = require('express');
 
 const { renderPage } = require('./explorer');
-const { isValidAddress, TOKENOMICS } = require('../blockchain');
+const { isValidAddress, TOKENOMICS, CHAIN_ID } = require('../blockchain');
 const { DomainRegistry } = require('../domains/registry');
+const { verifyOwner } = require('../domains/auth');
 
 // API de la app: lee del mismo proceso, sin saltos HTTP al RPC.
 function createAppApi({ blockchain }) {
@@ -124,12 +125,159 @@ function createAppApi({ blockchain }) {
         if (!instance) return res.json({ name: `${name}.blast`, available: true });
 
         try {
+            const price = instance.getDomainPrice(`${name}.blast`);
             const info = instance.getDomainInfo(`${name}.blast`);
-            if (!info) return res.json({ name: `${name}.blast`, available: true });
-            return res.json({ name: `${name}.blast`, available: false, ...info });
+            if (!info) return res.json({ name: `${name}.blast`, available: true, price });
+            return res.json({ name: `${name}.blast`, available: false, price, ...info });
         } catch (error) {
-            return res.json({ name: `${name}.blast`, available: true });
+            return res.json({ name: `${name}.blast`, available: true, price: 10 });
         }
+    });
+
+    const DOMAIN_NAME = /^[a-z0-9]{1,63}\.blast$/;
+    const RECORD_TYPES = ['ETH', 'BTC', 'LTC', 'email', 'url', 'avatar'];
+
+    function domainError(res, status, message) {
+        return res.status(status).json({ error: message });
+    }
+
+    function checkSignature(req, res, action, extra) {
+        const { name, owner, signature } = req.body || {};
+
+        if (!DOMAIN_NAME.test(String(name || '').toLowerCase())) {
+            domainError(res, 400, 'El dominio debe ser alfanumérico y terminar en .blast');
+            return null;
+        }
+        if (!isValidAddress(owner)) {
+            domainError(res, 400, 'Dirección de dueño no válida');
+            return null;
+        }
+
+        try {
+            verifyOwner({ action, name, owner, extra, chainId: CHAIN_ID, signature });
+        } catch (error) {
+            domainError(res, 401, error.message);
+            return null;
+        }
+
+        return { name: String(name).toLowerCase(), owner };
+    }
+
+    router.post('/domains/register', (req, res) => {
+        const request = checkSignature(req, res, 'registrar');
+        if (!request) return;
+
+        const instance = domains();
+        const price = instance.getDomainPrice(request.name);
+        const balance = blockchain.getBalance(request.owner);
+
+        if (balance < price) {
+            return domainError(res, 402, `Necesitas ${price} BLAST y tienes ${balance}`);
+        }
+
+        try {
+            const domain = instance.registerDomain(request.name, request.owner);
+            blockchain.burn(request.owner, price);
+
+            res.json({ domain, price, burned: blockchain.getTotalBurned() });
+        } catch (error) {
+            domainError(res, 409, error.message);
+        }
+    });
+
+    router.post('/domains/renew', (req, res) => {
+        const years = Math.min(Math.max(parseInt(req.body && req.body.years, 10) || 1, 1), 10);
+        const request = checkSignature(req, res, 'renovar', String(years));
+        if (!request) return;
+
+        const instance = domains();
+        const price = instance.getDomainPrice(request.name) * years;
+
+        if (blockchain.getBalance(request.owner) < price) {
+            return domainError(res, 402, `Renovar ${years} año(s) cuesta ${price} BLAST`);
+        }
+
+        try {
+            const domain = instance.renewDomain(request.name, years);
+            blockchain.burn(request.owner, price);
+
+            res.json({ domain, price, years });
+        } catch (error) {
+            domainError(res, 409, error.message);
+        }
+    });
+
+    router.post('/domains/transfer', (req, res) => {
+        const to = String((req.body && req.body.to) || '');
+
+        if (!isValidAddress(to)) {
+            return domainError(res, 400, 'Dirección de destino no válida');
+        }
+
+        const request = checkSignature(req, res, 'transferir', to.toLowerCase());
+        if (!request) return;
+
+        const instance = domains();
+        const current = instance.getDomainInfo(request.name);
+
+        if (!current) {
+            return domainError(res, 404, 'El dominio no existe');
+        }
+        if (current.owner.toLowerCase() !== request.owner.toLowerCase()) {
+            return domainError(res, 403, 'Solo el dueño puede transferir el dominio');
+        }
+
+        try {
+            res.json({ domain: instance.transferDomain(request.name, to) });
+        } catch (error) {
+            domainError(res, 409, error.message);
+        }
+    });
+
+    router.post('/domains/records', (req, res) => {
+        const type = String((req.body && req.body.type) || '');
+        const value = String((req.body && req.body.value) || '');
+
+        if (!RECORD_TYPES.includes(type)) {
+            return domainError(res, 400, `Registro no válido. Usa: ${RECORD_TYPES.join(', ')}`);
+        }
+
+        const request = checkSignature(req, res, 'registro', `${type}=${value}`);
+        if (!request) return;
+
+        const instance = domains();
+        const current = instance.getDomainInfo(request.name);
+
+        if (!current) {
+            return domainError(res, 404, 'El dominio no existe');
+        }
+        if (current.owner.toLowerCase() !== request.owner.toLowerCase()) {
+            return domainError(res, 403, 'Solo el dueño puede cambiar los registros');
+        }
+
+        try {
+            res.json({ domain: instance.setDomainRecord(request.name, type, value) });
+        } catch (error) {
+            domainError(res, 409, error.message);
+        }
+    });
+
+    router.get('/resolve/:name', (req, res) => {
+        const name = String(req.params.name || '').toLowerCase();
+        const instance = domains();
+        const info = instance ? instance.getDomainInfo(name) : null;
+
+        if (!info) {
+            return res.json({ name, available: true, address: null });
+        }
+
+        res.json({
+            name,
+            available: false,
+            address: info.owner,
+            records: info.records || {},
+            expires: info.expirationDate
+        });
     });
 
     router.get('/address/:address', (req, res) => {

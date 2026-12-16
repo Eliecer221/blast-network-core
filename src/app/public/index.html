@@ -372,6 +372,23 @@
           </dl>
         </div>
 
+        <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-3">
+          <h2 class="font-headline text-title-md text-light-on-surface">Dominios .blast</h2>
+          <label class="flex flex-col gap-1">
+            <span class="font-body text-body-sm text-light-on-surface-variant">Nombre</span>
+            <input id="domain-input" placeholder="midominio.blast" class="bg-light-surface-container-low border border-light-outline-variant rounded text-light-on-surface font-mono text-mono-sm px-3 py-2 focus:border-light-primary focus:ring-0">
+          </label>
+          <div class="flex gap-2">
+            <button type="button" id="domain-check" class="flex-1 py-2 rounded-md border border-light-primary text-light-primary font-body text-label-lg">Comprobar</button>
+            <button type="button" id="domain-register" class="flex-1 py-2 rounded-md bg-light-primary text-light-on-primary font-body text-label-lg" hidden>Registrar</button>
+          </div>
+          <p id="domain-result" class="font-body text-body-sm text-light-on-surface-variant">Escribe un nombre y pulsa Comprobar.</p>
+          <div id="domain-transfer-box" class="flex flex-col gap-2" hidden>
+            <input id="domain-to" placeholder="0x… nuevo dueño" class="bg-light-surface-container-low border border-light-outline-variant rounded text-light-on-surface font-mono text-mono-sm px-3 py-2 focus:border-light-primary focus:ring-0">
+            <button type="button" id="domain-transfer" class="py-2 rounded-md border border-light-primary text-light-primary font-body text-label-lg">Transferir dominio</button>
+          </div>
+        </article>
+
         <form id="send-form" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-3">
           <h2 class="font-headline text-title-md text-light-on-surface">Enviar BLAST</h2>
           <label class="flex flex-col gap-1">

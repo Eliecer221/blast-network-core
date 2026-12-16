@@ -1,0 +1,21 @@
+{
+  "domains": [
+    {
+      "name": "wallet.blast",
+      "owner": "0x2A71038AeDC26158116d1eE1bFc9Ea281ad883Dd",
+      "contentHash": "",
+      "resolver": "0x2A71038AeDC26158116d1eE1bFc9Ea281ad883Dd",
+      "registrationDate": "2026-12-16T18:07:16.731Z",
+      "expirationDate": "2029-12-15T18:07:16.731Z",
+      "price": 10,
+      "records": {
+        "ETH": "0xbeE0875Bd651ce0B0A259Be4F56Dc67113D18396",
+        "BTC": "",
+        "LTC": "",
+        "email": "",
+        "url": "https://blast.example",
+        "avatar": ""
+      }
+    }
+  ]
+}

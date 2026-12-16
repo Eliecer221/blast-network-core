@@ -224,7 +224,7 @@ Tres vistas:
 | Vista | Qué muestra |
 |---|---|
 | Resumen | Búsqueda de dominios `.blast`, bloques y direcciones; tokenomics en vivo; KPIs de altura, suministro, dominios y mempool; últimos bloques |
-| Wallet | Saldo de la cuenta, conectar MetaMask (añade la red si falta), envío firmado y nonce |
+| Wallet | Saldo de la cuenta, conectar MetaMask (añade la red si falta), envío firmado, nonce y registro o transferencia de dominios `.blast` |
 | Red | Altura, peers, uptime, mempool, chain ID, enlace a `/metrics` y dominios registrados |
 
 Todo se refresca cada 5 segundos contra la cadena real. La búsqueda entiende
@@ -233,16 +233,46 @@ Todo se refresca cada 5 segundos contra la cadena real. La búsqueda entiende
 Endpoints que usa la interfaz:
 
 ```
-GET /api/status        altura, suministro, emitido, quemado, dificultad, reward
-GET /api/blocks        últimos bloques (limit hasta 50)
-GET /api/domains       dominios registrados
-GET /api/domain/:name  disponible o propietario
-GET /api/address/:addr saldo y nonce
-GET /api/config        parámetros de la red
+GET  /api/status        altura, suministro, emitido, quemado, dificultad, reward
+GET  /api/blocks        últimos bloques (limit hasta 50)
+GET  /api/domains       dominios registrados
+GET  /api/domain/:name  disponible o propietario, con precio
+GET  /api/address/:addr saldo y nonce
+GET  /api/config        parámetros de la red
+GET  /api/resolve/:name dueño y registros del dominio
 ```
+
+### Dominios `.blast`
+
+Registrar un dominio cuesta BLAST según su longitud (3 letras 100, 4 letras 50,
+5 letras 25, el resto 10), dura un año y el importe se quema: sale de circulación
+como las comisiones. El dueño puede renovarlo, transferirlo y escribir registros
+(`ETH`, `BTC`, `LTC`, `email`, `url`, `avatar`).
+
+Ninguna de estas operaciones usa contraseñas ni sesiones: el dueño firma un
+mensaje con su wallet (`personal_sign`) y el nodo recupera la dirección desde la
+firma. El mensaje incluye la acción, el dominio, el dueño y el chain ID, así que
+una firma no sirve para otra operación ni para otra cadena.
+
+```
+POST /api/domains/register  {name, owner, signature}          cobra el precio
+POST /api/domains/renew     {name, owner, years, signature}   cobra precio × años
+POST /api/domains/transfer  {name, owner, to, signature}      solo el dueño
+POST /api/domains/records   {name, owner, type, value, signature}
+```
+
+La wallet resuelve nombres: si escribes `algo.blast` en Destino, lo convierte a
+la dirección del dueño antes de enviar.
 
 `GET /` responde HTML al navegador y JSON a quien pida `application/json`, así
 que `curl http://localhost:8545/` sigue devolviendo la ficha del nodo.
+
+## Dominios y contratos
+
+La cadena no ejecuta contratos: `eth_call` y `eth_getCode` devuelven `0x`, y no
+hay máquina virtual. Los dominios son estado nativo del nodo, como los saldos,
+no un contrato inteligente. Si algún día se integra un EVM habrá que añadir
+`code` y `storage` por cuenta, ejecutar en el minado y devolver recibos con logs.
 
 ## Estructura del Proyecto
 

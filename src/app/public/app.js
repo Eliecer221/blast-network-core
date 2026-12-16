@@ -213,6 +213,145 @@ async function connectWallet() {
     await refreshAccount();
 }
 
+function domainMessage({ action, name, owner, extra }) {
+    const lines = [
+        'BLAST Network',
+        `accion: ${action}`,
+        `dominio: ${name.toLowerCase()}`,
+        `dueno: ${owner.toLowerCase()}`
+    ];
+    if (extra) lines.push(`detalle: ${extra}`);
+    lines.push(`cadena: ${CHAIN_ID}`);
+    return lines.join('\n');
+}
+
+function utf8Hex(text) {
+    return '0x' + Array.from(new TextEncoder().encode(text))
+        .map(byte => byte.toString(16).padStart(2, '0'))
+        .join('');
+}
+
+async function signDomain(action, name, extra) {
+    if (!window.ethereum || !state.account) {
+        throw new Error('Conecta MetaMask primero.');
+    }
+
+    const message = domainMessage({ action, name, owner: state.account, extra });
+    return window.ethereum.request({
+        method: 'personal_sign',
+        params: [utf8Hex(message), state.account]
+    });
+}
+
+function domainName() {
+    return document.getElementById('domain-input').value.trim().toLowerCase();
+}
+
+async function checkDomain() {
+    const name = domainName();
+    const out = document.getElementById('domain-result');
+    const register = document.getElementById('domain-register');
+    const transferBox = document.getElementById('domain-transfer-box');
+
+    register.hidden = true;
+    transferBox.hidden = true;
+
+    if (!/^[a-z0-9]{1,63}\.blast$/.test(name)) {
+        out.textContent = 'El nombre solo admite letras minúsculas y números, y debe terminar en .blast.';
+        return;
+    }
+
+    try {
+        const info = await fetch(`/api/domain/${encodeURIComponent(name)}`).then(res => res.json());
+
+        if (info.available) {
+            out.textContent = `${name} está disponible por ${info.price || 10} BLAST.`;
+            register.hidden = false;
+            return;
+        }
+
+        const mine = state.account && info.owner.toLowerCase() === state.account.toLowerCase();
+        out.textContent = `${name} es de ${info.owner}${mine ? ' (tuya)' : ''}.`;
+        transferBox.hidden = !mine;
+    } catch (error) {
+        out.textContent = 'No se pudo consultar el dominio.';
+    }
+}
+
+async function registerDomain() {
+    const name = domainName();
+    const out = document.getElementById('domain-result');
+
+    try {
+        out.textContent = 'Firma en MetaMask para registrar…';
+        const signature = await signDomain('registrar', name);
+        const response = await fetch('/api/domains/register', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name, owner: state.account, signature })
+        });
+        const data = await response.json();
+
+        if (!response.ok) {
+            out.textContent = data.error || 'No se pudo registrar.';
+            return;
+        }
+
+        out.textContent = `${name} registrado. Pagaste ${data.price} BLAST (quemados).`;
+        document.getElementById('domain-register').hidden = true;
+        loadDomains();
+    } catch (error) {
+        out.textContent = error.message || 'No se pudo registrar.';
+    }
+}
+
+async function transferDomain() {
+    const name = domainName();
+    const to = document.getElementById('domain-to').value.trim();
+    const out = document.getElementById('domain-result');
+
+    if (!/^0x[0-9a-fA-F]{40}$/.test(to)) {
+        out.textContent = 'Escribe una dirección 0x… válida como nuevo dueño.';
+        return;
+    }
+
+    try {
+        out.textContent = 'Firma en MetaMask para transferir…';
+        const signature = await signDomain('transferir', name, to.toLowerCase());
+        const response = await fetch('/api/domains/transfer', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name, owner: state.account, to, signature })
+        });
+        const data = await response.json();
+
+        out.textContent = response.ok
+            ? `${name} transferido a ${data.domain.owner}.`
+            : (data.error || 'No se pudo transferir.');
+    } catch (error) {
+        out.textContent = error.message || 'No se pudo transferir.';
+    }
+}
+
+async function resolveDestination() {
+    const input = document.getElementById('send-to');
+    const value = input.value.trim().toLowerCase();
+
+    if (!value.endsWith('.blast')) return;
+
+    try {
+        const data = await fetch(`/api/resolve/${encodeURIComponent(value)}`).then(res => res.json());
+        if (data.address) {
+            input.value = data.address;
+            setText('send-status', `${value} resuelve a ${short(data.address, 6)}`);
+        } else {
+            setText('send-status', `${value} no está registrado.`);
+        }
+    } catch (error) {
+        setText('send-status', 'No se pudo resolver el dominio.');
+    }
+}
+
 async function sendTransaction(event) {
     event.preventDefault();
 
@@ -341,6 +480,19 @@ function tickClock() {
     setText('clock', now.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }));
 }
 
+function loadDomains() {
+    api('/api/domains').then(list => {
+        const node = document.getElementById('domains-list');
+        if (!list.length) return;
+        node.innerHTML = list.slice(0, 20).map(domain => `
+            <li class="px-gutter-md py-2.5 flex items-center justify-between gap-2">
+                <span class="font-mono text-mono-md text-light-on-surface truncate">${domain.name}</span>
+                <span class="font-mono text-mono-sm text-light-on-surface-variant">${short(domain.owner, 4)}</span>
+            </li>
+        `).join('');
+    }).catch(() => {});
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     tickClock();
     setInterval(tickClock, 30000);
@@ -359,6 +511,10 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('hub-search-form').addEventListener('submit', runSearch);
     document.getElementById('btn-connect').addEventListener('click', connectWallet);
     document.getElementById('send-form').addEventListener('submit', sendTransaction);
+    document.getElementById('domain-check').addEventListener('click', checkDomain);
+    document.getElementById('domain-register').addEventListener('click', registerDomain);
+    document.getElementById('domain-transfer').addEventListener('click', transferDomain);
+    document.getElementById('send-to').addEventListener('blur', resolveDestination);
 
     document.getElementById('btn-copy-address').addEventListener('click', async () => {
         if (!state.account) return;
@@ -371,17 +527,7 @@ document.addEventListener('DOMContentLoaded', () => {
         setText('net-client', `BLAST/1.0.0 · fee ${(config.feeRate * 100).toFixed(0)}%`);
     });
 
-    api('/api/domains').then(list => {
-        const node = document.getElementById('domains-list');
-        if (!list.length) return;
-        node.innerHTML = list.slice(0, 20).map(domain => `
-            <li class="px-gutter-md py-2.5 flex items-center justify-between gap-2">
-                <span class="font-mono text-mono-md text-light-on-surface truncate">${domain.name}</span>
-                <span class="font-mono text-mono-sm text-light-on-surface-variant">${short(domain.owner, 4)}</span>
-            </li>
-        `).join('');
-    });
-
+    loadDomains();
     refresh();
     setInterval(refresh, 5000);
 
