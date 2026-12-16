@@ -9,6 +9,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { createAppApi } = require('../app/api');
+const { createExplorer } = require('../app/explorer');
 
 const app = express();
 const server = http.createServer(app);
@@ -16,6 +17,7 @@ const wss = new WebSocket.Server({ server });
 
 const PORT = process.env.PORT || 8545;
 const CHAIN_ID = 8888;
+const PUBLIC_URL = process.env.PUBLIC_URL || '';
 
 const CHAIN_FILE = process.env.CHAIN_FILE || null;
 const AUTO_MINE = process.env.AUTO_MINE === '1';
@@ -187,6 +189,7 @@ app.get('/', (req, res) => {
 // App unificada: se sirve desde el mismo nodo, así MetaMask y la interfaz
 // comparten origen y no hace falta configurar CORS ni un segundo servicio.
 app.use('/api', createAppApi({ blockchain }));
+app.use('/explorer', createExplorer(blockchain, { chainId: CHAIN_ID, publicUrl: PUBLIC_URL }));
 app.use(express.static(path.join(__dirname, '../app/public'), { index: false }));
 
 app.get('/metrics', (req, res) => {

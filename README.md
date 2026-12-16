@@ -322,6 +322,19 @@ para un panel o una alerta.
 unificada en el mismo servicio (`GET /health`, `POST /` JSON-RPC, `GET /`
 la app).
 
+El mismo servicio hace de explorador: `GET /explorer` lista los bloques,
+y cada bloque, transacción y dirección tiene su página
+(`/explorer/block/:n`, `/explorer/tx/:hash`, `/explorer/address/:addr`).
+Es la URL que se le pasa a MetaMask al añadir la red:
+
+| Campo | Valor |
+|---|---|
+| Nombre | BLAST Network |
+| RPC | `https://blast-network-core.onrender.com` |
+| Chain ID | `8888` |
+| Símbolo | `BLAST` |
+| Explorador | `https://blast-network-core.onrender.com/explorer` |
+
 En Render hay un `render.yaml` listo (`plan: free`). Con el plan free el
 servicio duerme tras ~15 min sin tráfico y no tiene disco: la cadena se
 reinicia en cada arranque. Para que crezca de verdad, usa una instancia de

@@ -162,6 +162,7 @@ function showWalletHelp() {
     const help = document.getElementById('wallet-help');
     document.getElementById('wallet-deeplink').href = metamaskDeepLink();
     setText('wallet-rpc', window.location.origin);
+    setText('wallet-explorer', `${window.location.origin}/explorer`);
     help.hidden = false;
 }
 
@@ -201,7 +202,8 @@ async function connectWallet() {
                     chainId: CHAIN_ID_HEX,
                     chainName: 'BLAST Network',
                     nativeCurrency: { name: 'BLAST', symbol: 'BLAST', decimals: 18 },
-                    rpcUrls: [window.location.origin]
+                    rpcUrls: [window.location.origin],
+                    blockExplorerUrls: [`${window.location.origin}/explorer`]
                 }]
             });
         }
