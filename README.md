@@ -299,11 +299,11 @@ DOMAINS_FILE  /data/domains.json   dominios y registros
   la persistencia funciona. Si vuelve a cero, los datos se perdieron.
 - `lastSaveAt` es la última escritura correcta.
 
-En Render, un disco real exige una instancia de pago: el plan free no los
-admite, así que hoy la producción arranca en cero en cada despliegue. Para
-activarlo: sube el servicio a Starter, añade un disco de 1 GB montado en
-`/data` y define `DOMAINS_FILE`. El bloque está preparado y comentado en
-`render.yaml`.
+En Render el disco exige una instancia de pago: el plan free no los admite.
+`render.yaml` ya declara `plan: starter`, un disco de 1 GB en `/data` y las dos
+rutas (`CHAIN_FILE`, `DOMAINS_FILE`). Si el servicio se creó desde el blueprint,
+el siguiente despliegue lo aplica; si se creó a mano, hay que añadir el disco en
+Settings → Disks y la variable `DOMAINS_FILE` en Environment.
 
 El estado reconstruido desde los bloques no incluye los cambios hechos por la
 app (quemas de dominios, comisión al minero). Se guardan como deltas por
