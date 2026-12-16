@@ -213,6 +213,37 @@ Métodos estándar (`eth_chainId`, `eth_getBalance`, `eth_sendTransaction`,
 `eth_submitWork` requiere la dirección del minero como cuarto parámetro: el
 reward se acuña a su favor.
 
+## App unificada
+
+El nodo sirve la app en la raíz: abre `http://localhost:8545` en el navegador.
+Es la misma pieza que atiende el RPC, así que la interfaz y MetaMask comparten
+origen y no hay CORS ni un segundo servicio que desplegar.
+
+Tres vistas:
+
+| Vista | Qué muestra |
+|---|---|
+| Resumen | Búsqueda de dominios `.blast`, bloques y direcciones; tokenomics en vivo; KPIs de altura, suministro, dominios y mempool; últimos bloques |
+| Wallet | Saldo de la cuenta, conectar MetaMask (añade la red si falta), envío firmado y nonce |
+| Red | Altura, peers, uptime, mempool, chain ID, enlace a `/metrics` y dominios registrados |
+
+Todo se refresca cada 5 segundos contra la cadena real. La búsqueda entiende
+`nombre.blast`, `#altura`, `#latest` y direcciones `0x` de 40 hex.
+
+Endpoints que usa la interfaz:
+
+```
+GET /api/status        altura, suministro, emitido, quemado, dificultad, reward
+GET /api/blocks        últimos bloques (limit hasta 50)
+GET /api/domains       dominios registrados
+GET /api/domain/:name  disponible o propietario
+GET /api/address/:addr saldo y nonce
+GET /api/config        parámetros de la red
+```
+
+`GET /` responde HTML al navegador y JSON a quien pida `application/json`, así
+que `curl http://localhost:8545/` sigue devolviendo la ficha del nodo.
+
 ## Estructura del Proyecto
 
 ```

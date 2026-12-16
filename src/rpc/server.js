@@ -7,6 +7,8 @@ const rateLimit = require('express-rate-limit');
 const { Blockchain, Block, BLOCK_TIME, decodeRawTransaction, isValidAddress } = require('../blockchain');
 const crypto = require('crypto');
 const fs = require('fs');
+const path = require('path');
+const { createAppApi } = require('../app/api');
 
 const app = express();
 const server = http.createServer(app);
@@ -90,7 +92,7 @@ function fromWeiToBlast(value) {
     return Number(text) / 1e18;
 }
 
-app.use(helmet());
+app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
 app.use(cors());
 app.use(express.json());
 
@@ -107,6 +109,11 @@ app.use((req, res, next) => {
 });
 
 app.get('/', (req, res) => {
+    // El navegador recibe la app; una herramienta que pide JSON recibe la ficha.
+    if ((req.get('accept') || '').includes('text/html')) {
+        return res.sendFile(path.join(__dirname, '../app/public/index.html'));
+    }
+
     res.json({
         name: 'BLAST Network',
         version: '1.0.0',
@@ -116,6 +123,11 @@ app.get('/', (req, res) => {
 });
 
 // Formato Prometheus: lo que necesita cualquier panel o alerta.
+// App unificada: se sirve desde el mismo nodo, así MetaMask y la interfaz
+// comparten origen y no hace falta configurar CORS ni un segundo servicio.
+app.use('/api', createAppApi({ blockchain }));
+app.use(express.static(path.join(__dirname, '../app/public'), { index: false }));
+
 app.get('/metrics', (req, res) => {
     const info = blockchain.getTokenomics();
     const memory = process.memoryUsage();

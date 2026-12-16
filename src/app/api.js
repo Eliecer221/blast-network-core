@@ -1,0 +1,120 @@
+const express = require('express');
+const { isValidAddress, TOKENOMICS } = require('../blockchain');
+const { DomainRegistry } = require('../domains/registry');
+
+// API de la app: lee del mismo proceso, sin saltos HTTP al RPC.
+function createAppApi({ blockchain }) {
+    const router = express.Router();
+
+    let registry = null;
+    function domains() {
+        if (!registry) {
+            try {
+                registry = new DomainRegistry();
+            } catch (error) {
+                registry = null;
+            }
+        }
+        return registry;
+    }
+
+    function domainList() {
+        const instance = domains();
+        if (!instance) return [];
+        try {
+            return instance.getAllDomains();
+        } catch (error) {
+            return [];
+        }
+    }
+
+    router.get('/status', (req, res) => {
+        const info = blockchain.getTokenomics();
+        const height = blockchain.getHeight();
+
+        res.json({
+            chainId: info.chainId,
+            height,
+            supply: info.totalSupply,
+            emitted: info.totalEmitted,
+            burned: info.totalBurned,
+            difficulty: blockchain.difficulty,
+            reward: info.nextBlockReward,
+            blockTime: info.blockTime,
+            halvingInterval: info.halvingInterval,
+            nextHalving: Math.ceil((height + 1) / info.halvingInterval) * info.halvingInterval,
+            pending: blockchain.pendingTransactions.length,
+            domains: domainList().length,
+            uptime: Math.floor(process.uptime()),
+            peers: 0
+        });
+    });
+
+    router.get('/blocks', (req, res) => {
+        const limit = Math.min(Math.max(Number(req.query.limit) || 8, 1), 50);
+        const chain = blockchain.chain;
+        const blocks = [];
+
+        for (let i = chain.length - 1; i >= 0 && blocks.length < limit; i--) {
+            const block = chain[i];
+            blocks.push({
+                height: blockchain.baseHeight + i,
+                hash: block.hash,
+                timestamp: block.timestamp,
+                transactions: block.transactions.length,
+                miner: block.miner,
+                difficulty: block.difficulty
+            });
+        }
+
+        res.json(blocks);
+    });
+
+    router.get('/domains', (req, res) => {
+        const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
+        res.json(domainList().slice(0, limit));
+    });
+
+    router.get('/domain/:name', (req, res) => {
+        const name = String(req.params.name).toLowerCase().replace(/\.blast$/, '');
+        const instance = domains();
+
+        if (!instance) return res.json({ name: `${name}.blast`, available: true });
+
+        try {
+            const info = instance.getDomainInfo(`${name}.blast`);
+            if (!info) return res.json({ name: `${name}.blast`, available: true });
+            return res.json({ name: `${name}.blast`, available: false, ...info });
+        } catch (error) {
+            return res.json({ name: `${name}.blast`, available: true });
+        }
+    });
+
+    router.get('/address/:address', (req, res) => {
+        const { address } = req.params;
+        if (!isValidAddress(address)) {
+            return res.status(400).json({ error: 'dirección no válida' });
+        }
+
+        res.json({
+            address,
+            balance: blockchain.getBalance(address),
+            nonce: blockchain.getTransactionCount(address)
+        });
+    });
+
+    router.get('/config', (req, res) => {
+        res.json({
+            chainId: blockchain.getTokenomics().chainId,
+            blockTime: TOKENOMICS.blockTime,
+            feeRate: TOKENOMICS.feeRate,
+            burnShare: TOKENOMICS.burnShare,
+            tailReward: TOKENOMICS.tailReward,
+            initialReward: TOKENOMICS.initialReward
+        });
+    });
+
+    return router;
+}
+
+module.exports = { createAppApi };
