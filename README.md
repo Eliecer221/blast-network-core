@@ -267,6 +267,37 @@ la dirección del dueño antes de enviar.
 `GET /` responde HTML al navegador y JSON a quien pida `application/json`, así
 que `curl http://localhost:8545/` sigue devolviendo la ficha del nodo.
 
+## Persistencia
+
+La cadena se guarda en un fichero JSON con escritura atómica (`.tmp` + rename):
+tras cada bloque, cada 30 segundos y al recibir `SIGTERM`. Los dominios van a su
+propio fichero. Rutas:
+
+```
+CHAIN_FILE    /data/chain.json     cadena, saldos, quemado
+DOMAINS_FILE  /data/domains.json   dominios y registros
+```
+
+`GET /health` informa dónde están los datos, sin adornos:
+
+```json
+"storage": { "mode": "ephemeral", "path": "/data/chain.json", "persistent": false }
+```
+
+- `memory`: no hay `CHAIN_FILE`, todo vive en RAM.
+- `ephemeral`: hay fichero, pero está en el contenedor. Se pierde al reiniciar.
+- `disk`: el fichero está sobre un montaje real y sobrevive a los despliegues.
+
+En Render, `disk` exige una instancia de pago. El plan free no admite discos, así
+que hoy la producción arranca en `ephemeral`. Para activarlo: sube el servicio a
+Starter, añade un disco de 1 GB montado en `/data` y define `DOMAINS_FILE`. El
+bloque está preparado y comentado en `render.yaml`.
+
+El estado reconstruido desde los bloques no incluye los cambios hechos por la
+app (quemas de dominios, comisión al minero). Se guardan como deltas por
+dirección y se reaplican al restaurar, para que el suministro no se infle tras
+un reinicio.
+
 ## Dominios y contratos
 
 La cadena no ejecuta contratos: `eth_call` y `eth_getCode` devuelven `0x`, y no

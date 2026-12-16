@@ -287,6 +287,10 @@ class Blockchain {
         // parte del consenso: se liquidan en local al siguiente bloque.
         this.appBurned = 0;
         this.appPool = 0;
+        // Cambios de saldo hechos por la app (quemas, comisiones al minero).
+        // No están en ningún bloque, así que se guardan aparte y se reaplican
+        // cuando el estado se reconstruye desde los bloques.
+        this.appDeltas = new Map();
 
         this.initGenesis();
     }
@@ -403,7 +407,7 @@ class Blockchain {
         // Las comisiones de la app se pagan al minero local; no van en el
         // bloque porque otros nodos no pueden verificarlas.
         if (this.appPool > 0) {
-            this.balances.set(minerAddress, this.getBalance(minerAddress) + this.appPool);
+            this.creditApp(minerAddress, this.appPool);
             this.appPool = 0;
         }
 
@@ -544,6 +548,22 @@ class Blockchain {
             this.applyBlockState(this.chain[i]);
             this.difficulty = nextDifficulty(this.chain.slice(0, i + 1), this.retarget);
         }
+
+        this.applyAppDeltas();
+    }
+
+    // Mueve saldo sin pasar por un bloque y lo anota para poder reaplicarlo.
+    creditApp(address, delta) {
+        const value = Number(delta) || 0;
+        if (!value) return;
+        this.balances.set(address, (this.balances.get(address) || 0) + value);
+        this.appDeltas.set(address, (this.appDeltas.get(address) || 0) + value);
+    }
+
+    applyAppDeltas() {
+        for (const [address, delta] of this.appDeltas) {
+            if (delta) this.balances.set(address, (this.balances.get(address) || 0) + delta);
+        }
     }
 
     dropConfirmedFromMempool() {
@@ -629,7 +649,7 @@ class Blockchain {
         if (balance < value) {
             throw new Error('Insufficient balance');
         }
-        this.balances.set(address, balance - value);
+        this.creditApp(address, -value);
         this.appBurned += value;
         return this.getTotalBurned();
     }
@@ -674,7 +694,8 @@ class Blockchain {
                 burned: this.chainBurned,
                 difficulty: this.difficulty,
                 appBurned: this.appBurned,
-                appPool: this.appPool
+                appPool: this.appPool,
+                appDeltas: [...this.appDeltas.entries()]
             },
             blocks: this.chain.map(block => block.toJSON())
         };
@@ -695,6 +716,9 @@ class Blockchain {
         this.chain = blocks;
         this.baseHeight = Number(snapshot.baseHeight) || blocks[0].index;
         this.baseWork = BigInt(snapshot.baseWork || 0);
+        this.appDeltas = new Map((snapshot.state && snapshot.state.appDeltas) || []);
+        this.appBurned = (snapshot.state && snapshot.state.appBurned) || 0;
+        this.appPool = (snapshot.state && snapshot.state.appPool) || 0;
 
         if (this.baseHeight === 0) {
             this.recomputeState();

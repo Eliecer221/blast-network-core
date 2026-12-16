@@ -3,6 +3,7 @@ const path = require('path');
 const express = require('express');
 
 const { renderPage } = require('./explorer');
+const { describeStorage } = require('../rpc/storage');
 const { isValidAddress, TOKENOMICS, CHAIN_ID } = require('../blockchain');
 const { DomainRegistry } = require('../domains/registry');
 const { verifyOwner } = require('../domains/auth');
@@ -28,6 +29,14 @@ function createAppApi({ blockchain }) {
             registry = registry || null;
         }
         return registry;
+    }
+
+    function storageLabel() {
+        const storage = describeStorage(process.env.CHAIN_FILE);
+
+        if (storage.mode === 'disk') return `en disco persistente (${storage.path})`;
+        if (storage.mode === 'ephemeral') return `en el contenedor (${storage.path}): se pierde al reiniciar`;
+        return 'en memoria: se pierde al reiniciar';
     }
 
     function domainList() {
@@ -76,6 +85,7 @@ function createAppApi({ blockchain }) {
                     ${row('Bloque', status.blockTime + ' s')}
                     ${row('En memoria', status.pending + ' pendientes')}
                     ${row('Activa desde', Math.floor(status.uptime / 60) + ' min')}
+                    ${row('Datos', storageLabel())}
                   </dl>
                 </div>
                 <div class="card">

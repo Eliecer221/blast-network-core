@@ -62,6 +62,24 @@ describe('poda y snapshots', () => {
         expect(restored.baseHeight).toBe(0);
     });
 
+    test('las quemas de la app sobreviven al reinicio', () => {
+        const chain = new Blockchain({ retarget: false });
+        const miner = generateKeyPair().address;
+        chain.minePendingTransactions(miner);
+        chain.minePendingTransactions(miner);
+        chain.minePendingTransactions(miner);
+
+        const before = chain.getBalance(miner);
+        chain.burn(miner, 10);
+
+        const restored = new Blockchain({ retarget: false });
+        expect(restored.restore(JSON.parse(JSON.stringify(chain.snapshot())))).toBe(true);
+
+        expect(restored.getBalance(miner)).toBe(before - 10);
+        expect(restored.getTotalBurned()).toBe(10);
+        expect(restored.getTotalSupply()).toBe(chain.getTotalSupply());
+    });
+
     test('un nodo podado no acepta una cadena completa de un peer', () => {
         const chain = new Blockchain({ retarget: false });
         const miner = generateKeyPair().address;

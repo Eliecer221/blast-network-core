@@ -25,16 +25,17 @@ class DomainRegistry {
         }
     }
 
+    // Escribe donde se le dijo, no en una ruta fija: en produccion el disco
+    // persistente se monta fuera del repo (DOMAINS_FILE=/data/domains.json).
     saveDomains() {
-        const dataDir = path.join(__dirname, '../../data');
-        if (!fs.existsSync(dataDir)) {
-            fs.mkdirSync(dataDir, { recursive: true });
+        const directory = path.dirname(this.domainsFile);
+        if (!fs.existsSync(directory)) {
+            fs.mkdirSync(directory, { recursive: true });
         }
-        
-        const domainsFile = path.join(dataDir, 'domains.json');
-        fs.writeFileSync(domainsFile, JSON.stringify({
-            domains: Array.from(this.domains.values())
-        }, null, 2));
+
+        const payload = JSON.stringify({ domains: Array.from(this.domains.values()) }, null, 2);
+        fs.writeFileSync(`${this.domainsFile}.tmp`, payload);
+        fs.renameSync(`${this.domainsFile}.tmp`, this.domainsFile);
     }
 
     getDomainLength(name) {

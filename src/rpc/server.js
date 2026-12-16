@@ -4,6 +4,8 @@ const WebSocket = require('ws');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
+
+const { describeStorage } = require('./storage');
 const { Blockchain, Block, BLOCK_TIME, decodeRawTransaction, isValidAddress } = require('../blockchain');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -115,6 +117,10 @@ function saveChain() {
     if (!CHAIN_FILE) return;
     try {
         if (KEEP_BLOCKS) blockchain.prune(KEEP_BLOCKS);
+        const directory = path.dirname(CHAIN_FILE);
+        if (!fs.existsSync(directory)) {
+            fs.mkdirSync(directory, { recursive: true });
+        }
         const payload = JSON.stringify(blockchain.snapshot());
         fs.writeFileSync(`${CHAIN_FILE}.tmp`, payload);
         fs.renameSync(`${CHAIN_FILE}.tmp`, CHAIN_FILE);
@@ -239,7 +245,8 @@ app.get('/health', (req, res) => {
         blockNumber: blockchain.getHeight(),
         supply: blockchain.getTotalSupply(),
         peers: 0,
-        uptime: Math.floor(process.uptime())
+        uptime: Math.floor(process.uptime()),
+        storage: describeStorage(CHAIN_FILE)
     });
 });
 
