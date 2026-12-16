@@ -225,4 +225,4 @@ function createExplorer(blockchain, config = {}) {
     return router;
 }
 
-module.exports = { createExplorer, txHash };
+module.exports = { createExplorer, txHash, renderPage: page };

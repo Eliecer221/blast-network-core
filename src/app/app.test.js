@@ -22,6 +22,16 @@ function get(path) {
     });
 }
 
+function getHtml(path) {
+    return new Promise((resolve, reject) => {
+        http.get(`${baseUrl}${path}`, { headers: { Accept: 'text/html' } }, (response) => {
+            let data = '';
+            response.on('data', chunk => { data += chunk; });
+            response.on('end', () => resolve({ status: response.statusCode, body: data }));
+        }).on('error', reject);
+    });
+}
+
 beforeAll((done) => {
     process.env.DOMAINS_FILE = path.join(os.tmpdir(), `blast-domains-${process.pid}.json`);
     blockchain = new Blockchain();
@@ -41,6 +51,16 @@ afterAll((done) => {
 });
 
 describe('API de la app', () => {
+    test('/status devuelve una página legible al navegador y JSON a las herramientas', async () => {
+        const html = await getHtml('/api/status');
+        expect(html.status).toBe(200);
+        expect(html.body).toContain('BLAST Network');
+        expect(html.body).toContain('Para añadir la red en MetaMask');
+
+        const json = await get('/api/status');
+        expect(json.body.chainId).toBe(8888);
+    });
+
     test('/status devuelve el estado de la cadena', async () => {
         const { status, body } = await get('/api/status');
 

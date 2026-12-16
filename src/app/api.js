@@ -1,6 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
+
+const { renderPage } = require('./explorer');
 const { isValidAddress, TOKENOMICS } = require('../blockchain');
 const { DomainRegistry } = require('../domains/registry');
 
@@ -41,7 +43,7 @@ function createAppApi({ blockchain }) {
         const info = blockchain.getTokenomics();
         const height = blockchain.getHeight();
 
-        res.json({
+        const status = {
             chainId: info.chainId,
             height,
             supply: info.totalSupply,
@@ -56,7 +58,38 @@ function createAppApi({ blockchain }) {
             domains: domainList().length,
             uptime: Math.floor(process.uptime()),
             peers: 0
-        });
+        };
+
+        if ((req.get('accept') || '').includes('text/html')) {
+            const origin = `${req.protocol}://${req.get('host')}`;
+            const row = (label, value) => `<dt>${label}</dt><dd>${value}</dd>`;
+
+            return res.type('html').send(renderPage('Estado de la red', `
+                <h1>BLAST Network</h1>
+                <div class="card">
+                  <dl>
+                    ${row('Chain ID', status.chainId)}
+                    ${row('Altura', status.height)}
+                    ${row('Suministro', status.supply.toLocaleString('es-ES') + ' BLAST')}
+                    ${row('Dificultad', status.difficulty)}
+                    ${row('Bloque', status.blockTime + ' s')}
+                    ${row('En memoria', status.pending + ' pendientes')}
+                    ${row('Activa desde', Math.floor(status.uptime / 60) + ' min')}
+                  </dl>
+                </div>
+                <div class="card">
+                  <h1>Para añadir la red en MetaMask</h1>
+                  <dl>
+                    ${row('Nombre', 'BLAST Network')}
+                    ${row('RPC', origin)}
+                    ${row('Chain ID', status.chainId)}
+                    ${row('Símbolo', 'BLAST')}
+                    ${row('Explorador', `<a href="${origin}/explorer">${origin}/explorer</a>`)}
+                  </dl>
+                </div>`));
+        }
+
+        res.json(status);
     });
 
     router.get('/blocks', (req, res) => {
