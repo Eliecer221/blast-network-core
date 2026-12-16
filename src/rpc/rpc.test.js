@@ -162,6 +162,46 @@ describe('envío y confirmación de transacciones', () => {
         expect(response.error).toBeDefined();
     });
 
+    test('eth_getBlockByNumber acepta las etiquetas latest y earliest', async () => {
+        const height = Number((await rpc('eth_blockNumber')).result);
+
+        const latest = (await rpc('eth_getBlockByNumber', ['latest', false])).result;
+        expect(latest).not.toBeNull();
+        expect(Number(latest.number)).toBe(height);
+
+        const earliest = (await rpc('eth_getBlockByNumber', ['earliest', false])).result;
+        expect(earliest.number).toBe('0x0');
+
+        const byHex = (await rpc('eth_getBlockByNumber', [latest.number, false])).result;
+        expect(byHex.hash).toBe(latest.hash);
+
+        expect((await rpc('eth_getBlockByNumber', ['0xffffff', false])).result).toBeNull();
+    });
+
+    test('el bloque devuelve hashes o transacciones según el flag', async () => {
+        const hashOnly = (await rpc('eth_getBlockByNumber', ['latest', false])).result;
+        const full = (await rpc('eth_getBlockByNumber', ['latest', true])).result;
+
+        hashOnly.transactions.forEach(tx => expect(typeof tx).toBe('string'));
+        full.transactions.forEach(tx => {
+            expect(tx.hash).toMatch(/^0x[0-9a-f]{64}$/);
+            expect(tx.blockHash).toBe(full.hash);
+            expect(tx.value).toMatch(/^0x/);
+        });
+    });
+
+    test('eth_getTransactionByHash devuelve la transacción minada', async () => {
+        const block = (await rpc('eth_getBlockByNumber', ['latest', true])).result;
+        const tx = block.transactions[0];
+
+        const found = (await rpc('eth_getTransactionByHash', [tx.hash])).result;
+        expect(found.hash).toBe(tx.hash);
+        expect(found.blockNumber).toBe(block.number);
+        expect(found.from).toBe(tx.from);
+
+        expect((await rpc('eth_getTransactionByHash', ['0x' + 'ab'.repeat(32)])).result).toBeNull();
+    });
+
     test('el estado de la cadena sigue siendo válido tras todo esto', () => {
         expect(blockchain.isValidChain()).toBe(true);
     });

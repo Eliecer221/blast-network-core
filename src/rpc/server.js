@@ -48,6 +48,67 @@ function txId(tx) {
     return crypto.createHash('sha256').update(JSON.stringify(tx)).digest('hex');
 }
 
+function blockIndex(param) {
+    const tag = String(param === undefined || param === null ? 'latest' : param).toLowerCase();
+    if (tag === 'latest' || tag === 'pending' || tag === 'safe' || tag === 'finalized') {
+        return blockchain.chain.length - 1;
+    }
+    if (tag === 'earliest') return 0;
+
+    const index = tag.startsWith('0x') ? parseInt(tag, 16) : parseInt(tag, 10);
+    return Number.isNaN(index) ? null : index;
+}
+
+function formatTransaction(tx, block, index) {
+    return {
+        hash: '0x' + txId(tx),
+        nonce: '0x' + Number(tx.nonce || 0).toString(16),
+        blockHash: '0x' + block.hash,
+        blockNumber: '0x' + block.index.toString(16),
+        transactionIndex: '0x' + index.toString(16),
+        from: tx.from,
+        to: tx.to || null,
+        value: toWeiHex(tx.amount || 0),
+        gas: '0x5208',
+        gasPrice: '0x1',
+        input: tx.data && tx.data !== '0x' ? tx.data : '0x',
+        type: '0x0',
+        chainId: '0x' + CHAIN_ID.toString(16),
+        v: '0x1',
+        r: '0x' + '0'.repeat(64),
+        s: '0x' + '0'.repeat(64)
+    };
+}
+
+function formatBlock(block, fullTransactions) {
+    const transactions = block.transactions || [];
+
+    return {
+        number: '0x' + block.index.toString(16),
+        hash: '0x' + block.hash,
+        parentHash: '0x' + block.previousHash,
+        nonce: '0x' + block.nonce.toString(16),
+        sha3Uncles: '0x' + '0'.repeat(64),
+        logsBloom: '0x' + '0'.repeat(512),
+        transactionsRoot: '0x' + block.receiptsRoot,
+        stateRoot: '0x' + '0'.repeat(64),
+        receiptsRoot: '0x' + block.receiptsRoot,
+        miner: block.miner,
+        difficulty: '0x' + block.difficulty.toString(16),
+        totalDifficulty: '0x' + block.difficulty.toString(16),
+        extraData: '0x' + Buffer.from(block.extraData || '').toString('hex'),
+        size: '0x' + Buffer.byteLength(JSON.stringify(block)).toString(16),
+        gasLimit: '0x' + block.gasLimit.toString(16),
+        gasUsed: '0x' + block.gasUsed.toString(16),
+        baseFeePerGas: '0x0',
+        timestamp: '0x' + Math.floor(block.timestamp / 1000).toString(16),
+        transactions: fullTransactions
+            ? transactions.map((tx, index) => formatTransaction(tx, block, index))
+            : transactions.map(tx => '0x' + txId(tx)),
+        uncles: []
+    };
+}
+
 function saveChain() {
     if (!CHAIN_FILE) return;
     try {
@@ -193,38 +254,26 @@ const rpcMethods = {
     eth_blockNumber: () => '0x' + (blockchain.chain.length - 1).toString(16),
 
     eth_getBlockByNumber: (params) => {
-        const blockNum = parseInt(params[0], 16);
-        const block = blockchain.chain[blockNum];
+        const index = blockIndex(params[0]);
+        const block = index === null ? null : blockchain.chain[index];
         if (!block) return null;
 
-        return {
-            number: '0x' + block.index.toString(16),
-            hash: '0x' + block.hash,
-            parentHash: '0x' + block.previousHash,
-            timestamp: '0x' + Math.floor(block.timestamp / 1000).toString(16),
-            transactions: block.transactions,
-            miner: block.miner,
-            difficulty: '0x' + block.difficulty.toString(16),
-            gasLimit: '0x' + block.gasLimit.toString(16),
-            gasUsed: '0x' + block.gasUsed.toString(16),
-            nonce: '0x' + block.nonce.toString(16),
-            extraData: '0x' + Buffer.from(block.extraData).toString('hex')
-        };
+        return formatBlock(block, Boolean(params[1]));
     },
 
     eth_getBlockByHash: (params) => {
-        const block = blockchain.getBlockByHash(params[0].slice(2));
+        const block = blockchain.getBlockByHash(String(params[0] || '').slice(2));
         if (!block) return null;
 
-        return {
-            number: '0x' + block.index.toString(16),
-            hash: '0x' + block.hash,
-            parentHash: '0x' + block.previousHash,
-            timestamp: '0x' + Math.floor(block.timestamp / 1000).toString(16),
-            transactions: block.transactions,
-            miner: block.miner,
-            difficulty: '0x' + block.difficulty.toString(16)
-        };
+        return formatBlock(block, Boolean(params[1]));
+    },
+
+    eth_getTransactionByHash: (params) => {
+        const hash = String(params[0] || '').toLowerCase().replace(/^0x/, '');
+        const found = txIndex().get(hash);
+        if (!found) return null;
+
+        return formatTransaction(found.tx, found.block, found.index);
     },
 
     eth_getTransactionCount: (params) => {
