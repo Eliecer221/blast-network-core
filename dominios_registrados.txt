@@ -2,10 +2,12 @@
                     BLAST NETWORK - REGISTRO DE DOMINIOS
 ================================================================================
 
-Se ha confirmado la reserva y registro de los siguientes dominios de sistema
-bajo la propiedad de la Billetera Maestra (Master Wallet).
+Estos dominios están RESERVADOS en el código (src/network/completeEcosystem.js,
+constante RESERVED_DOMAINS) para la Billetera Maestra (Master Wallet). No están
+registrados en la cadena todavía: el registro on-chain exige una transacción con
+firma de la wallet madre.
 
-DIRECCIÓN PROPIETARIA: 0x0F45711A8AB6393A504157F1DF327CED7231987B
+DIRECCIÓN PROPIETARIA: 0xb8AE095350e8B141204b4bD61894be08EFed54fc
 
 LISTA DE DOMINIOS ACTIVOS:
 --------------------------------------------------------------------------------
