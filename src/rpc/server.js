@@ -22,6 +22,9 @@ const CHAIN_ID = 8888;
 const PUBLIC_URL = process.env.PUBLIC_URL || '';
 
 const CHAIN_FILE = process.env.CHAIN_FILE || null;
+// En planes sin disco el contenedor arranca vacío: el snapshot publicado por el
+// workflow de GitHub permite recuperar la cadena en cada reinicio.
+const SNAPSHOT_URL = process.env.SNAPSHOT_URL || null;
 const AUTO_MINE = process.env.AUTO_MINE === '1';
 const MINER_ADDRESS = process.env.MINER_ADDRESS || null;
 const KEEP_BLOCKS = Number(process.env.KEEP_BLOCKS) || 0;
@@ -150,6 +153,33 @@ function loadChain() {
     }
 }
 
+function loadRemoteChain() {
+    if (!SNAPSHOT_URL) return Promise.resolve(false);
+
+    return fetch(SNAPSHOT_URL, { signal: AbortSignal.timeout(15000) })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((snapshot) => {
+            if (!snapshot) return false;
+
+            const adopted = blockchain.restore(snapshot);
+            if (adopted) {
+                restoredBlocks = blockchain.getHeight();
+                lastSaveAt = new Date().toISOString();
+                console.log(`cadena restaurada desde ${SNAPSHOT_URL}: altura ${blockchain.getHeight()}`);
+            }
+            return adopted;
+        })
+        .catch((error) => {
+            console.error(`no se pudo restaurar desde ${SNAPSHOT_URL}: ${error.message}`);
+            return false;
+        });
+}
+
+async function bootstrapChain() {
+    if (restoredBlocks > 0) return;
+    await loadRemoteChain();
+}
+
 loadChain();
 
 // Los saldos internos están en BLAST; el RPC habla wei como Ethereum.
@@ -245,6 +275,10 @@ app.get('/metrics', (req, res) => {
 
     res.set('Content-Type', 'text/plain; version=0.0.4');
     res.send(lines.join('\n') + '\n');
+});
+
+app.get('/internal/snapshot', (req, res) => {
+    res.type('application/json').send(JSON.stringify(blockchain.snapshot()));
 });
 
 app.get('/health', (req, res) => {
@@ -523,7 +557,9 @@ function startAutoMining() {
     }, BLOCK_TIME * 1000);
 }
 
-function start() {
+async function start() {
+await bootstrapChain();
+
 server.listen(PORT, () => {
     const info = blockchain.getTokenomics();
     console.log('\n========================================');
