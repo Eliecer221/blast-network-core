@@ -6,8 +6,8 @@ const { isPersistentPath, describeStorage } = require('./storage');
 
 describe('deteccion de almacenamiento persistente', () => {
     test('sin fichero configurado, todo vive en memoria', () => {
-        expect(describeStorage(null)).toEqual({ mode: 'memory', path: null, mount: false, restoredBlocks: 0, lastSaveAt: null });
-        expect(describeStorage('')).toEqual({ mode: 'memory', path: null, mount: false, restoredBlocks: 0, lastSaveAt: null });
+        expect(describeStorage(null)).toEqual({ mode: 'memory', path: null, mount: false, restoredBlocks: 0, lastSaveAt: null, domains: 0 });
+        expect(describeStorage('')).toEqual({ mode: 'memory', path: null, mount: false, restoredBlocks: 0, lastSaveAt: null, domains: 0 });
     });
 
     test('una carpeta normal del contenedor no es persistente', () => {
@@ -19,7 +19,8 @@ describe('deteccion de almacenamiento persistente', () => {
             path: file,
             mount: false,
             restoredBlocks: 7,
-            lastSaveAt: '2026-01-01T00:00:00.000Z'
+            lastSaveAt: '2026-01-01T00:00:00.000Z',
+            domains: 0
         });
     });
 

@@ -23,9 +23,9 @@ function isPersistentPath(file) {
 
 // Un montaje no garantiza que sobreviva a un despliegue (puede ser un volumen
 // temporal). El dato que no engaña es cuántos bloques se cargaron al arrancar.
-function describeStorage(chainFile, { restoredBlocks = 0, lastSaveAt = null } = {}) {
+function describeStorage(chainFile, { restoredBlocks = 0, lastSaveAt = null, domains = 0 } = {}) {
     if (!chainFile) {
-        return { mode: 'memory', path: null, mount: false, restoredBlocks, lastSaveAt };
+        return { mode: 'memory', path: null, mount: false, restoredBlocks, lastSaveAt, domains };
     }
 
     return {
@@ -33,7 +33,8 @@ function describeStorage(chainFile, { restoredBlocks = 0, lastSaveAt = null } = 
         path: chainFile,
         mount: isPersistentPath(chainFile),
         restoredBlocks,
-        lastSaveAt
+        lastSaveAt,
+        domains
     };
 }
 

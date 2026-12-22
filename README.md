@@ -274,11 +274,13 @@ que `curl http://localhost:8545/` sigue devolviendo la ficha del nodo.
 El plan free no admite discos: el contenedor arranca vacío en cada deploy, reinicio
 o spin-down. Para no perder la cadena hay dos piezas:
 
-- `GET /internal/snapshot` publica el snapshot completo de la cadena en JSON.
+- `GET /internal/snapshot` publica el snapshot completo (cadena y dominios) en JSON.
 - `.github/workflows/chain-snapshot.yml` lo descarga cada 15 minutos y lo publica
   en la rama `chain-state` del repositorio.
 - Al arrancar, si no existe `CHAIN_FILE`, el nodo restaura desde `SNAPSHOT_URL`
-  (por defecto apunta al `chain.json` de esa rama).
+  (por defecto apunta al `chain.json` de esa rama); si no existe `DOMAINS_FILE`,
+  restaura también los dominios registrados. Sin esto un dominio pagado se perdía
+  en el siguiente deploy.
 
 Consecuencia: un reinicio recupera la cadena con hasta 15 minutos de retraso. Para
 persistencia exacta hace falta un disco (plan Starter en Render) montado en `/data`.
@@ -335,10 +337,11 @@ Variables de entorno del servicio:
 
 ```
 CHAIN_FILE    /data/chain.json
-KEEP_BLOCKS   2000
+DOMAINS_FILE  /data/domains.json
 AUTO_MINE     1
 SNAPSHOT_URL  https://raw.githubusercontent.com/Eliecer221/blast-network-core/chain-state/snapshot/chain.json
 MINER_ADDRESS 0x0F45711A8AB6393A504157F1DF327CED7231987B   (tesorería, solo dirección pública)
+KEEP_BLOCKS   2000
 ```
 
 `MINER_ADDRESS` es obligatorio en producción: sin él el nodo genera una wallet

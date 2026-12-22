@@ -7,6 +7,7 @@ const rateLimit = require('express-rate-limit');
 
 const { describeStorage } = require('./storage');
 const { Blockchain, Block, BLOCK_TIME, decodeRawTransaction, isValidAddress } = require('../blockchain');
+const { readDomains, writeDomains } = require('./domainsState');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -25,6 +26,7 @@ const CHAIN_FILE = process.env.CHAIN_FILE || null;
 // En planes sin disco el contenedor arranca vacío: el snapshot publicado por el
 // workflow de GitHub permite recuperar la cadena en cada reinicio.
 const SNAPSHOT_URL = process.env.SNAPSHOT_URL || null;
+const DOMAINS_FILE = process.env.DOMAINS_FILE || path.join(__dirname, '../../data/domains.json');
 const AUTO_MINE = process.env.AUTO_MINE === '1';
 const MINER_ADDRESS = process.env.MINER_ADDRESS || null;
 const KEEP_BLOCKS = Number(process.env.KEEP_BLOCKS) || 0;
@@ -167,6 +169,11 @@ function loadRemoteChain() {
                 lastSaveAt = new Date().toISOString();
                 console.log(`cadena restaurada desde ${SNAPSHOT_URL}: altura ${blockchain.getHeight()}`);
             }
+
+            if (readDomains(DOMAINS_FILE).length === 0 && writeDomains(DOMAINS_FILE, snapshot.domains)) {
+                console.log(`dominios restaurados desde ${SNAPSHOT_URL}: ${snapshot.domains.length}`);
+            }
+
             return adopted;
         })
         .catch((error) => {
@@ -278,7 +285,9 @@ app.get('/metrics', (req, res) => {
 });
 
 app.get('/internal/snapshot', (req, res) => {
-    res.type('application/json').send(JSON.stringify(blockchain.snapshot()));
+    const snapshot = blockchain.snapshot();
+    snapshot.domains = readDomains(DOMAINS_FILE);
+    res.type('application/json').send(JSON.stringify(snapshot));
 });
 
 app.get('/health', (req, res) => {
@@ -288,7 +297,7 @@ app.get('/health', (req, res) => {
         supply: blockchain.getTotalSupply(),
         peers: 0,
         uptime: Math.floor(process.uptime()),
-        storage: describeStorage(CHAIN_FILE, { restoredBlocks, lastSaveAt })
+        storage: describeStorage(CHAIN_FILE, { restoredBlocks, lastSaveAt, domains: readDomains(DOMAINS_FILE).length })
     });
 });
 
