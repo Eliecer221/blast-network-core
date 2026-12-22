@@ -325,6 +325,46 @@ app (quemas de dominios, comisión al minero). Se guardan como deltas por
 dirección y se reaplican al restaurar, para que el suministro no se infle tras
 un reinicio.
 
+## Operación en producción
+
+Servicio: Render `blast-network-core` (Docker, plan free, región oregon), repo
+`Eliecer221/blast-network-core`, rama `main`, autoDeploy activo. Dominio:
+`blast-network.vip`.
+
+Variables de entorno del servicio:
+
+```
+CHAIN_FILE    /data/chain.json
+KEEP_BLOCKS   2000
+AUTO_MINE     1
+SNAPSHOT_URL  https://raw.githubusercontent.com/Eliecer221/blast-network-core/chain-state/snapshot/chain.json
+MINER_ADDRESS 0x0F45711A8AB6393A504157F1DF327CED7231987B   (tesorería, solo dirección pública)
+```
+
+`MINER_ADDRESS` es obligatorio en producción: sin él el nodo genera una wallet
+aleatoria en cada arranque y las recompensas de minado quedan en direcciones que
+nadie puede gastar.
+
+Endpoints públicos:
+
+```
+GET  /                     app (con Accept: text/html) o ficha JSON
+GET  /health               estado, altura, suministro y storage
+GET  /metrics              métricas Prometheus
+GET  /explorer/            explorador (bloques, txs, direcciones, dominios)
+GET  /api/status|blocks|domains|address/:addr|config
+POST /api/domains/register|renew|transfer|records
+POST /                     RPC JSON-RPC (eth_*, net_*, blast_*)
+GET  /internal/snapshot    snapshot de la cadena en JSON
+```
+
+`eth_sendTransaction` rechaza cualquier transacción sin firma; `eth_sendRawTransaction`
+recupera el firmante con `ecdsaRecover` y valida nonce, saldo y duplicados.
+
+Para reiniciar la cadena desde el bloque 0: borrar la rama `chain-state` y
+redesplegar (el contenedor arranca sin `chain.json` ni snapshot). El workflow la
+recrea con la cadena nueva en su siguiente ejecución.
+
 ## Dominios y contratos
 
 La cadena no ejecuta contratos: `eth_call` y `eth_getCode` devuelven `0x`, y no
