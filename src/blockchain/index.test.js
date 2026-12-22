@@ -266,3 +266,22 @@ describe('integridad de la cadena', () => {
         expect(chain.isValidChain()).toBe(false);
     });
 });
+
+describe('Consulta de bloques con cadena podada', () => {
+    test('getBlockByNumber sigue resolviendo por altura aunque se hayan descartado bloques', () => {
+        const chain = new Blockchain();
+        const miner = chain.getLatestBlock().miner || '0x' + '11'.repeat(20);
+
+        for (let i = 0; i < 40; i++) chain.minePendingTransactions(miner);
+
+        expect(chain.prune(12)).toBe(true);
+
+        const latest = chain.getLatestBlock().index;
+        const oldest = chain.chain[0].index;
+
+        expect(oldest).toBeGreaterThan(0);
+        expect(chain.getBlockByNumber(latest)).toBe(chain.chain[chain.chain.length - 1]);
+        expect(chain.getBlockByNumber(oldest)).toBe(chain.chain[0]);
+        expect(chain.chain[latest]).toBeUndefined();
+    });
+});

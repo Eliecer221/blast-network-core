@@ -14,7 +14,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.get('/', (req, res) => {
     const latestBlock = blockchain.getLatestBlock();
     const stats = {
-        height: blockchain.chain.length - 1,
+        height: blockchain.getLatestBlock().index,
         latestHash: latestBlock.hash,
         totalTransactions: blockchain.chain.reduce((acc, b) => acc + b.transactions.length, 0),
         difficulty: latestBlock.difficulty,
@@ -84,7 +84,7 @@ app.get('/address/:address', (req, res) => {
 app.get('/api/stats', (req, res) => {
     const latestBlock = blockchain.getLatestBlock();
     res.json({
-        height: blockchain.chain.length - 1,
+        height: blockchain.getLatestBlock().index,
         latestHash: latestBlock.hash,
         totalTransactions: blockchain.chain.reduce((acc, b) => acc + b.transactions.length, 0),
         difficulty: latestBlock.difficulty,

@@ -55,7 +55,7 @@ function txId(tx) {
 function blockIndex(param) {
     const tag = String(param === undefined || param === null ? 'latest' : param).toLowerCase();
     if (tag === 'latest' || tag === 'pending' || tag === 'safe' || tag === 'finalized') {
-        return blockchain.chain.length - 1;
+        return blockchain.getLatestBlock().index;
     }
     if (tag === 'earliest') return 0;
 
@@ -272,11 +272,11 @@ const rpcMethods = {
     net_peerCount: () => '0x0',
     net_listening: () => true,
 
-    eth_blockNumber: () => '0x' + (blockchain.chain.length - 1).toString(16),
+    eth_blockNumber: () => '0x' + blockchain.getLatestBlock().index.toString(16),
 
     eth_getBlockByNumber: (params) => {
         const index = blockIndex(params[0]);
-        const block = index === null ? null : blockchain.chain[index];
+        const block = index === null ? null : blockchain.getBlockByNumber(index);
         if (!block) return null;
 
         return formatBlock(block, Boolean(params[1]));

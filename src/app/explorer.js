@@ -86,7 +86,7 @@ function createExplorer(blockchain, config = {}) {
             const position = (block.transactions || []).findIndex(tx => txHash(tx) === wanted);
 
             if (position !== -1) {
-                return { block, blockNumber: index, index: position, tx: block.transactions[position] };
+                return { block, blockNumber: block.index, index: position, tx: block.transactions[position] };
             }
         }
 
@@ -94,7 +94,7 @@ function createExplorer(blockchain, config = {}) {
     }
 
     router.get('/', (req, res) => {
-        const height = blockchain.chain.length - 1;
+        const height = blockchain.getLatestBlock().index;
         const blocks = blockchain.chain.slice(-20).reverse();
 
         const rows = blocks.map(block => `
@@ -123,7 +123,7 @@ function createExplorer(blockchain, config = {}) {
     router.get('/block/:number', (req, res) => {
         const raw = String(req.params.number);
         const index = raw.startsWith('0x') ? parseInt(raw, 16) : parseInt(raw, 10);
-        const block = Number.isNaN(index) ? null : blockchain.chain[index];
+        const block = Number.isNaN(index) ? null : blockchain.getBlockByNumber(index);
 
         if (!block) {
             return res.status(404).type('html').send(page('Bloque no encontrado', `
@@ -200,7 +200,7 @@ function createExplorer(blockchain, config = {}) {
                     rows.push(`
                         <tr>
                           <td class="mono"><a href="/explorer/tx/0x${escape(txHash(tx))}">${escape(short(txHash(tx), 8))}</a>
-                            <div class="muted">${tx.from === address ? 'salida' : 'entrada'} · bloque #${index}</div></td>
+                            <div class="muted">${tx.from === address ? 'salida' : 'entrada'} · bloque #${block.index}</div></td>
                           <td class="mono">${tx.from === address ? '-' : '+'}${escape(amount(tx.amount))} BLAST</td>
                         </tr>`);
                 }
