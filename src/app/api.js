@@ -7,12 +7,14 @@ const { describeStorage } = require('../rpc/storage');
 const { isValidAddress, TOKENOMICS, CHAIN_ID } = require('../blockchain');
 const { DomainRegistry } = require('../domains/registry');
 const { verifyOwner } = require('../domains/auth');
+const { createFaucet } = require('./faucet');
 
 // API de la app: lee del mismo proceso, sin saltos HTTP al RPC.
 function createAppApi({ blockchain }) {
     const router = express.Router();
 
     const domainsFile = process.env.DOMAINS_FILE || path.join(__dirname, '../../data/domains.json');
+    const faucet = createFaucet({ domainsFile, blockchain });
     let registry = null;
     let loadedAt = -1;
 
@@ -137,7 +139,19 @@ function createAppApi({ blockchain }) {
             const price = instance.getDomainPrice(`${name}.blast`);
             const info = instance.getDomainInfo(`${name}.blast`);
             if (!info) return res.json({ name: `${name}.blast`, available: true, price });
-            return res.json({ name: `${name}.blast`, available: false, price, ...info });
+
+            const expired = instance.isExpired(info);
+            const releasable = instance.isReleasable(info);
+
+            return res.json({
+                name: `${name}.blast`,
+                available: releasable,
+                price,
+                expired,
+                releasable,
+                releaseDate: instance.getReleaseDate(info).toISOString(),
+                ...info
+            });
         } catch (error) {
             return res.json({ name: `${name}.blast`, available: true, price: 10 });
         }
@@ -302,6 +316,32 @@ function createAppApi({ blockchain }) {
         });
     });
 
+    router.get('/faucet', (req, res) => {
+        const address = String(req.query.address || '').toLowerCase();
+        res.json(faucet.status(isValidAddress(address) ? address : null));
+    });
+
+    router.post('/faucet', (req, res) => {
+        const address = String((req.body && req.body.address) || '').toLowerCase();
+
+        if (!isValidAddress(address)) {
+            return domainError(res, 400, 'Dirección no válida');
+        }
+
+        const result = faucet.drip({ address, ip: req.ip });
+
+        if (!result.ok) {
+            return res.status(result.status).json({ error: result.error });
+        }
+
+        res.json({
+            address,
+            amount: result.amount,
+            balance: result.balance,
+            remainingToday: result.remainingToday
+        });
+    });
+
     router.get('/config', (req, res) => {
         res.json({
             chainId: blockchain.getTokenomics().chainId,
@@ -309,7 +349,9 @@ function createAppApi({ blockchain }) {
             feeRate: TOKENOMICS.feeRate,
             burnShare: TOKENOMICS.burnShare,
             tailReward: TOKENOMICS.tailReward,
-            initialReward: TOKENOMICS.initialReward
+            initialReward: TOKENOMICS.initialReward,
+            domainPrices: { '3': 100, '4': 50, '5': 25, default: 10 },
+            faucet: { enabled: faucet.config.enabled, amount: faucet.config.amount }
         });
     });
 

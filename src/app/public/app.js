@@ -247,6 +247,36 @@ function domainName() {
     return document.getElementById('domain-input').value.trim().toLowerCase();
 }
 
+async function requestFaucet() {
+    const out = document.getElementById('faucet-result');
+    out.hidden = false;
+
+    if (!state.account) {
+        out.textContent = 'Conecta MetaMask primero: el faucet envía a tu dirección.';
+        return;
+    }
+
+    try {
+        out.textContent = 'Pidiendo BLAST…';
+        const response = await fetch('/api/faucet', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ address: state.account })
+        });
+        const data = await response.json();
+
+        if (!response.ok) {
+            out.textContent = data.error || 'El faucet no pudo enviarte BLAST.';
+            return;
+        }
+
+        out.textContent = `Recibiste ${data.amount} BLAST. Tu saldo es ${data.balance} BLAST.`;
+        await refreshAccount();
+    } catch (error) {
+        out.textContent = 'No se pudo contactar con el faucet.';
+    }
+}
+
 async function checkDomain() {
     const name = domainName();
     const out = document.getElementById('domain-result');
@@ -511,6 +541,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('hub-search-form').addEventListener('submit', runSearch);
     document.getElementById('btn-connect').addEventListener('click', connectWallet);
     document.getElementById('send-form').addEventListener('submit', sendTransaction);
+    document.getElementById('btn-faucet').addEventListener('click', requestFaucet);
     document.getElementById('domain-check').addEventListener('click', checkDomain);
     document.getElementById('domain-register').addEventListener('click', registerDomain);
     document.getElementById('domain-transfer').addEventListener('click', transferDomain);

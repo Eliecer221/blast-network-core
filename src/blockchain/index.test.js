@@ -130,7 +130,7 @@ describe('nonce y validación de transacciones', () => {
         chain.difficulty = 1;
 
         const keypair = generateKeyPair();
-        chain.balances.set(keypair.address, 1000);
+        chain.creditApp(keypair.address, 1000);
 
         const unsigned = { from: keypair.address, to: BOB, amount: 10, nonce: 0 };
         expect(() => chain.addTransaction(unsigned)).toThrow('Signature required');

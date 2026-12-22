@@ -49,6 +49,8 @@ function page(title, body) {
   header { background: #0037B0; color: #fff; padding: 14px 16px; }
   header a { color: #fff; text-decoration: none; font-weight: 700; }
   header span { opacity: .75; font-weight: 400; margin-left: 6px; }
+  header nav { float: right; }
+  header nav a { margin-left: 14px; font-weight: 500; opacity: .9; }
   main { padding: 16px; max-width: 720px; margin: 0 auto; }
   h1 { font-size: 18px; margin: 0 0 12px; }
   .card { background: #fff; border: 1px solid #DDE0E4; border-radius: 12px;
@@ -65,10 +67,12 @@ function page(title, body) {
   .tag { display: inline-block; padding: 2px 8px; border-radius: 999px;
          background: #E4F5E9; color: #146C2E; font-size: 12px; }
   .empty { color: #5B6169; padding: 12px 0; }
+  .tag.warn { background: #FEF3C7; color: #78350F; }
 </style>
 </head>
 <body>
-<header><a href="/explorer">BLAST Network</a></header>
+<header><a href="/explorer">BLAST Network</a> <span>Explorador</span>
+  <nav><a href="/explorer">Bloques</a><a href="/explorer/domains">Dominios</a></nav></header>
 <main>${body}</main>
 </body>
 </html>`;
@@ -118,6 +122,99 @@ function createExplorer(blockchain, config = {}) {
               <h1>Últimos bloques</h1>
               <table>${rows || '<tr><td class="empty">Sin bloques todavía</td></tr>'}</table>
             </div>`));
+    });
+
+    // El registro de dominios es opcional: si el nodo no lo pasa, el explorador
+    // sigue funcionando sin estas páginas.
+    function registro() {
+        try {
+            return typeof config.domains === 'function' ? config.domains() : null;
+        } catch (error) {
+            return null;
+        }
+    }
+
+    function estadoDominio(instance, domain) {
+        if (instance && typeof instance.isReleasable === 'function' && instance.isReleasable(domain)) {
+            return { texto: 'LIBRE', clase: 'tag warn' };
+        }
+        if (instance && typeof instance.isExpired === 'function' && instance.isExpired(domain)) {
+            return { texto: 'GRACIA', clase: 'tag warn' };
+        }
+        return { texto: 'ACTIVO', clase: 'tag' };
+    }
+
+    router.get('/domains', (req, res) => {
+        const instance = registro();
+        const lista = instance ? instance.getAllDomains().slice().sort((a, b) => a.name.localeCompare(b.name)) : [];
+
+        const filas = lista.map((domain) => {
+            const estado = estadoDominio(instance, domain);
+            return `
+            <tr>
+              <td class="mono"><a href="/explorer/domain/${encodeURIComponent(domain.name)}">${escape(domain.name)}</a>
+                <div class="muted"><span class="${estado.clase}">${estado.texto}</span></div></td>
+              <td class="mono muted"><a href="/explorer/address/${escape(domain.owner)}">${escape(short(domain.owner, 8))}</a>
+                <div class="muted">expira ${escape(String(domain.expirationDate || '').slice(0, 10))}</div></td>
+            </tr>`;
+        }).join('');
+
+        res.type('html').send(page('Dominios', `
+            <h1>Dominios .blast</h1>
+            <div class="card">
+              <dl>
+                <dt>Registrados</dt><dd>${lista.length}</dd>
+                <dt>Precio</dt><dd>3 letras 100 · 4 letras 50 · 5 letras 25 · resto 10 BLAST</dd>
+                <dt>Cómo registrar</dt><dd>desde la wallet de la app, firmando con tu cuenta</dd>
+              </dl>
+            </div>
+            <div class="card">
+              <table>${filas || '<tr><td class="empty">Todavía no hay dominios registrados</td></tr>'}</table>
+            </div>`));
+    });
+
+    router.get('/domain/:name', (req, res) => {
+        const instance = registro();
+        const pedido = String(req.params.name || '').toLowerCase();
+        const nombre = pedido.endsWith('.blast') ? pedido : `${pedido}.blast`;
+        const domain = instance ? instance.getDomainInfo(nombre) : null;
+
+        if (!domain) {
+            const precio = instance && typeof instance.getDomainPrice === 'function'
+                ? instance.getDomainPrice(nombre)
+                : null;
+            return res.status(404).type('html').send(page('Dominio libre', `
+                <h1>${escape(nombre)}</h1>
+                <div class="card"><dl>
+                  <dt>Estado</dt><dd>libre</dd>
+                  ${precio ? `<dt>Precio</dt><dd>${escape(amount(precio))} BLAST</dd>` : ''}
+                </dl></div>
+                <p><a href="/explorer/domains">Volver a dominios</a></p>`));
+        }
+
+        const estado = estadoDominio(instance, domain);
+        const registros = Object.entries(domain.records || {})
+            .filter(([, value]) => value)
+            .map(([key, value]) => `<dt>${escape(key)}</dt><dd>${escape(value)}</dd>`)
+            .join('');
+        const liberacion = instance && typeof instance.getReleaseDate === 'function'
+            ? instance.getReleaseDate(domain)
+            : null;
+
+        res.type('html').send(page(domain.name, `
+            <h1>${escape(domain.name)}</h1>
+            <div class="card"><dl>
+              <dt>Estado</dt><dd><span class="${estado.clase}">${estado.texto}</span></dd>
+              <dt>Dueño</dt><dd><a href="/explorer/address/${escape(domain.owner)}">${escape(domain.owner)}</a></dd>
+              <dt>Resolvedor</dt><dd>${escape(domain.resolver)}</dd>
+              <dt>Registrado</dt><dd>${escape(String(domain.registrationDate || '').slice(0, 10))}</dd>
+              <dt>Expira</dt><dd>${escape(String(domain.expirationDate || '').slice(0, 10))}</dd>
+              ${liberacion ? `<dt>Libre desde</dt><dd>${escape(liberacion.toISOString().slice(0, 10))}</dd>` : ''}
+              <dt>Precio pagado</dt><dd>${escape(amount(domain.price))} BLAST</dd>
+              ${registros}
+            </dl></div>
+            <p><a href="/explorer/domains">Volver a dominios</a> ·
+               <a href="/explorer/address/${escape(domain.owner)}">Ver el dueño</a></p>`));
     });
 
     router.get('/block/:number', (req, res) => {

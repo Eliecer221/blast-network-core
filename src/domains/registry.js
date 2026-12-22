@@ -2,6 +2,10 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
+// Días que el dueño conserva un dominio ya caducado antes de que otro pueda
+// reclamarlo. Sin esto la fecha de caducidad no liberaba nunca el nombre.
+const GRACE_DAYS = Number(process.env.DOMAIN_GRACE_DAYS || 30);
+
 const DOMAIN_COST = {
     '3': 100,
     '4': 50,
@@ -43,6 +47,20 @@ class DomainRegistry {
         return baseName.length;
     }
 
+    isExpired(domain, now = new Date()) {
+        return Boolean(domain) && new Date(domain.expirationDate) < now;
+    }
+
+    // Fecha a partir de la cual cualquiera puede reclamar el dominio caducado.
+    getReleaseDate(domain) {
+        if (!domain) return null;
+        return new Date(new Date(domain.expirationDate).getTime() + GRACE_DAYS * 24 * 60 * 60 * 1000);
+    }
+
+    isReleasable(domain, now = new Date()) {
+        return this.isExpired(domain, now) && this.getReleaseDate(domain) < now;
+    }
+
     getDomainPrice(name) {
         const length = this.getDomainLength(name);
         
@@ -60,8 +78,11 @@ class DomainRegistry {
             throw new Error('El dominio debe terminar en .blast');
         }
         
-        if (this.domains.has(normalizedName)) {
-            throw new Error('El dominio ya está registrado');
+        const existente = this.domains.get(normalizedName);
+        if (existente && !this.isReleasable(existente)) {
+            throw new Error(this.isExpired(existente)
+                ? 'El dominio está caducado pero sigue en periodo de gracia de su dueño'
+                : 'El dominio ya está registrado');
         }
         
         if (!/^[a-z0-9]+$/.test(normalizedName.replace('.blast', ''))) {

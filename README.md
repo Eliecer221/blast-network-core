@@ -236,7 +236,9 @@ Endpoints que usa la interfaz:
 GET  /api/status        altura, suministro, emitido, quemado, dificultad, reward
 GET  /api/blocks        últimos bloques (limit hasta 50)
 GET  /api/domains       dominios registrados
-GET  /api/domain/:name  disponible o propietario, con precio
+GET  /api/domain/:name  disponible o propietario, con precio, caducidad y liberación
+GET  /api/faucet        estado del faucet (cantidad, cupo restante, último envío)
+POST /api/faucet        {address} entrega BLAST de prueba con límites
 GET  /api/address/:addr saldo y nonce
 GET  /api/config        parámetros de la red
 GET  /api/resolve/:name dueño y registros del dominio
@@ -248,6 +250,19 @@ Registrar un dominio cuesta BLAST según su longitud (3 letras 100, 4 letras 50,
 5 letras 25, el resto 10), dura un año y el importe se quema: sale de circulación
 como las comisiones. El dueño puede renovarlo, transferirlo y escribir registros
 (`ETH`, `BTC`, `LTC`, `email`, `url`, `avatar`).
+
+Caducidad: al año el dominio deja de estar activo. El dueño conserva
+`DOMAIN_GRACE_DAYS` días de gracia (30 por defecto) para renovarlo, y solo
+después queda libre para que cualquiera lo registre pagando su precio. Antes de
+esto la fecha de caducidad no liberaba nunca el nombre.
+
+Los dominios del sistema (`blastnetwork.blast`, `blastwallet.blast`, `blastpad.blast`,
+`faucet.blast`…) se reservan al arrancar a nombre de `MOTHER_WALLET`, sin cobro y
+por 100 años. Se reservan desde el nodo porque es dueño del estado: no hace falta
+la clave privada de la wallet madre. `RESERVE_SYSTEM_DOMAINS=0` lo desactiva.
+
+El listado y el detalle de cada dominio están también en el explorador:
+`/explorer/domains` y `/explorer/domain/:name`.
 
 Ninguna de estas operaciones usa contraseñas ni sesiones: el dueño firma un
 mensaje con su wallet (`personal_sign`) y el nodo recupera la dirección desde la
@@ -292,7 +307,7 @@ propio fichero. Rutas:
 
 ```
 CHAIN_FILE    /data/chain.json     cadena, saldos, quemado
-DOMAINS_FILE  /data/domains.json   dominios y registros
+DOMAINS_FILE  /data/domains.json   dominios, registros y libro del faucet
 ```
 
 `GET /health` informa dónde están los datos, sin adornos:

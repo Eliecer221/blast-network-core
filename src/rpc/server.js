@@ -8,6 +8,8 @@ const rateLimit = require('express-rate-limit');
 const { describeStorage } = require('./storage');
 const { Blockchain, Block, BLOCK_TIME, decodeRawTransaction, isValidAddress } = require('../blockchain');
 const { readDomains, writeDomains } = require('./domainsState');
+const { DomainRegistry } = require('../domains/registry');
+const { reserveSystemDomains } = require('../domains/reserved');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -243,7 +245,11 @@ app.get('/', (req, res) => {
 // App unificada: se sirve desde el mismo nodo, así MetaMask y la interfaz
 // comparten origen y no hace falta configurar CORS ni un segundo servicio.
 app.use('/api', createAppApi({ blockchain }));
-app.use('/explorer', createExplorer(blockchain, { chainId: CHAIN_ID, publicUrl: PUBLIC_URL }));
+app.use('/explorer', createExplorer(blockchain, {
+    chainId: CHAIN_ID,
+    publicUrl: PUBLIC_URL,
+    domains: () => new DomainRegistry(DOMAINS_FILE)
+}));
 app.use(express.static(path.join(__dirname, '../app/public'), { index: false }));
 
 app.get('/metrics', (req, res) => {
@@ -567,7 +573,29 @@ function startAutoMining() {
 }
 
 async function start() {
+// Los dominios del sistema se reservan a nombre de la wallet madre. Se hace
+// desde el nodo para no pedir su clave privada, y solo si aún no existen.
+function reserveBootDomains() {
+    if (process.env.RESERVE_SYSTEM_DOMAINS === '0') return;
+
+    const owner = process.env.MOTHER_WALLET || process.env.MINER_ADDRESS;
+    if (!owner) return;
+
+    try {
+        const { creados, omitidos } = reserveSystemDomains({ domainsFile: DOMAINS_FILE, owner });
+        if (creados.length) {
+            console.log(`dominios del sistema reservados a ${owner}: ${creados.join(', ')}`);
+        }
+        if (omitidos.length) {
+            console.log(`dominios del sistema ya existentes: ${omitidos.length}`);
+        }
+    } catch (error) {
+        console.error(`no se pudieron reservar los dominios del sistema: ${error.message}`);
+    }
+}
+
 await bootstrapChain();
+reserveBootDomains();
 
 server.listen(PORT, () => {
     const info = blockchain.getTokenomics();

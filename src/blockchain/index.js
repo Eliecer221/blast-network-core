@@ -259,6 +259,25 @@ function nextDifficulty(chain, retarget = true) {
     return last.difficulty;
 }
 
+// Las direcciones se guardan siempre en minúsculas. MetaMask envía el checksum
+// (EIP-55) y sin unificar el mismo saldo aparecía como dos cuentas distintas.
+function clave(address) {
+    return String(address === undefined || address === null ? '' : address).toLowerCase();
+}
+
+// Un mapa de saldos puede traer claves con distinta caja (snapshots viejos):
+// se fusionan al cargar para no partir una cuenta en dos.
+function mapaNormalizado(entradas) {
+    const mapa = new Map();
+
+    for (const [address, value] of entradas || []) {
+        const k = clave(address);
+        mapa.set(k, (mapa.get(k) || 0) + Number(value || 0));
+    }
+
+    return mapa;
+}
+
 class Blockchain {
     constructor(options = {}) {
         this.options = {
@@ -287,6 +306,9 @@ class Blockchain {
         // parte del consenso: se liquidan en local al siguiente bloque.
         this.appBurned = 0;
         this.appPool = 0;
+        // Lo que emite el faucet no pasa por ningún bloque: se cuenta aparte
+        // para que suministro = emitido - quemado siga cuadrando.
+        this.faucetEmitted = 0;
         // Cambios de saldo hechos por la app (quemas, comisiones al minero).
         // No están en ningún bloque, así que se guardan aparte y se reaplican
         // cuando el estado se reconstruye desde los bloques.
@@ -345,7 +367,7 @@ class Blockchain {
             }
         }
 
-        const expectedNonce = (this.nonces.get(tx.from) || 0) + this.pendingCountBy(tx.from);
+        const expectedNonce = (this.nonces.get(clave(tx.from)) || 0) + this.pendingCountBy(tx.from);
         if (tx.nonce !== expectedNonce) {
             throw new Error(`Invalid nonce: expected ${expectedNonce}`);
         }
@@ -431,14 +453,14 @@ class Blockchain {
 
             const fee = feeOf(Number(tx.amount));
             const total = Number(tx.amount) + fee;
-            this.balances.set(tx.from, (this.balances.get(tx.from) || 0) - total);
-            this.balances.set(tx.to, (this.balances.get(tx.to) || 0) + Number(tx.amount));
-            this.nonces.set(tx.from, (this.nonces.get(tx.from) || 0) + 1);
+            this.balances.set(clave(tx.from), (this.balances.get(clave(tx.from)) || 0) - total);
+            this.balances.set(clave(tx.to), (this.balances.get(clave(tx.to)) || 0) + Number(tx.amount));
+            this.nonces.set(clave(tx.from), (this.nonces.get(clave(tx.from)) || 0) + 1);
             this.chainBurned += fee * TOKENOMICS.burnShare;
         }
 
         this.chainEmitted += Number(rewardTx.emission);
-        this.balances.set(rewardTx.to, (this.balances.get(rewardTx.to) || 0) + Number(rewardTx.amount));
+        this.balances.set(clave(rewardTx.to), (this.balances.get(clave(rewardTx.to)) || 0) + Number(rewardTx.amount));
     }
 
     dropConfirmedTransactions(block) {
@@ -496,13 +518,13 @@ class Blockchain {
                 if (tx.signature && !verifyTransaction(tx, tx.signature, tx.publicKey)) return fail('firma inválida');
             }
 
-            const expectedNonce = (this.nonces.get(tx.from) || 0) + (nonces.get(tx.from) || 0);
+            const expectedNonce = (this.nonces.get(clave(tx.from)) || 0) + (nonces.get(clave(tx.from)) || 0);
             if (Number(tx.nonce) !== expectedNonce) return fail(`nonce inválido para ${tx.from}`);
-            nonces.set(tx.from, (nonces.get(tx.from) || 0) + 1);
+            nonces.set(clave(tx.from), (nonces.get(clave(tx.from)) || 0) + 1);
 
             const fee = feeOf(Number(tx.amount));
             const cost = Number(tx.amount) + fee;
-            const available = (this.balances.get(tx.from) || 0) + (deltas.get(tx.from) || 0);
+            const available = (this.balances.get(clave(tx.from)) || 0) + (deltas.get(clave(tx.from)) || 0);
             if (available < cost) return fail('saldo insuficiente');
             deltas.set(tx.from, (deltas.get(tx.from) || 0) - cost);
             deltas.set(tx.to, (deltas.get(tx.to) || 0) + Number(tx.amount));
@@ -552,17 +574,30 @@ class Blockchain {
         this.applyAppDeltas();
     }
 
+    // Emisión del faucet: sale del suministro, no de una wallet del proyecto.
+    mintFromFaucet(address, amount) {
+        const value = Number(amount);
+        if (!Number.isFinite(value) || value <= 0) {
+            throw new Error('Invalid amount');
+        }
+
+        this.creditApp(address, value);
+        this.faucetEmitted += value;
+
+        return this.getBalance(address);
+    }
+
     // Mueve saldo sin pasar por un bloque y lo anota para poder reaplicarlo.
     creditApp(address, delta) {
         const value = Number(delta) || 0;
         if (!value) return;
-        this.balances.set(address, (this.balances.get(address) || 0) + value);
-        this.appDeltas.set(address, (this.appDeltas.get(address) || 0) + value);
+        this.balances.set(clave(address), (this.balances.get(clave(address)) || 0) + value);
+        this.appDeltas.set(clave(address), (this.appDeltas.get(clave(address)) || 0) + value);
     }
 
     applyAppDeltas() {
         for (const [address, delta] of this.appDeltas) {
-            if (delta) this.balances.set(address, (this.balances.get(address) || 0) + delta);
+            if (delta) this.balances.set(clave(address), (this.balances.get(clave(address)) || 0) + delta);
         }
     }
 
@@ -599,7 +634,7 @@ class Blockchain {
     }
 
     getTotalEmitted() {
-        return this.chainEmitted;
+        return this.chainEmitted + this.faucetEmitted;
     }
 
     getTotalBurned() {
@@ -655,12 +690,12 @@ class Blockchain {
     }
 
     getBalance(address) {
-        return this.balances.get(address) || 0;
+        return this.balances.get(clave(address)) || 0;
     }
 
     // Nonce que debe usar el cliente en su próxima transacción.
     getTransactionCount(address) {
-        return (this.nonces.get(address) || 0) + this.pendingCountBy(address);
+        return (this.nonces.get(clave(address)) || 0) + this.pendingCountBy(address);
     }
 
     getBlockByNumber(index) {
@@ -694,6 +729,7 @@ class Blockchain {
                 burned: this.chainBurned,
                 difficulty: this.difficulty,
                 appBurned: this.appBurned,
+                faucetEmitted: this.faucetEmitted,
                 appPool: this.appPool,
                 appDeltas: [...this.appDeltas.entries()]
             },
@@ -716,15 +752,16 @@ class Blockchain {
         this.chain = blocks;
         this.baseHeight = Number(snapshot.baseHeight) || blocks[0].index;
         this.baseWork = BigInt(snapshot.baseWork || 0);
-        this.appDeltas = new Map((snapshot.state && snapshot.state.appDeltas) || []);
+        this.appDeltas = mapaNormalizado(snapshot.state && snapshot.state.appDeltas);
         this.appBurned = (snapshot.state && snapshot.state.appBurned) || 0;
+        this.faucetEmitted = (snapshot.state && snapshot.state.faucetEmitted) || 0;
         this.appPool = (snapshot.state && snapshot.state.appPool) || 0;
 
         if (this.baseHeight === 0) {
             this.recomputeState();
         } else if (snapshot.state) {
-            this.balances = new Map(snapshot.state.balances);
-            this.nonces = new Map(snapshot.state.nonces);
+            this.balances = mapaNormalizado(snapshot.state.balances);
+            this.nonces = mapaNormalizado(snapshot.state.nonces);
             this.chainEmitted = snapshot.state.emitted || 0;
             this.chainBurned = snapshot.state.burned || 0;
             this.difficulty = snapshot.state.difficulty || blocks[blocks.length - 1].difficulty;
