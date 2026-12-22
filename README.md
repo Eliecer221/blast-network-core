@@ -269,6 +269,21 @@ que `curl http://localhost:8545/` sigue devolviendo la ficha del nodo.
 
 ## Persistencia
 
+### Sin disco persistente (plan free de Render)
+
+El plan free no admite discos: el contenedor arranca vacío en cada deploy, reinicio
+o spin-down. Para no perder la cadena hay dos piezas:
+
+- `GET /internal/snapshot` publica el snapshot completo de la cadena en JSON.
+- `.github/workflows/chain-snapshot.yml` lo descarga cada 15 minutos y lo publica
+  en la rama `chain-state` del repositorio.
+- Al arrancar, si no existe `CHAIN_FILE`, el nodo restaura desde `SNAPSHOT_URL`
+  (por defecto apunta al `chain.json` de esa rama).
+
+Consecuencia: un reinicio recupera la cadena con hasta 15 minutos de retraso. Para
+persistencia exacta hace falta un disco (plan Starter en Render) montado en `/data`.
+
+
 La cadena se guarda en un fichero JSON con escritura atómica (`.tmp` + rename):
 tras cada bloque, cada 30 segundos y al recibir `SIGTERM`. Los dominios van a su
 propio fichero. Rutas:
