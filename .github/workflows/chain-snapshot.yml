@@ -3,10 +3,16 @@ name: Snapshot de la cadena
 # El servicio corre en plan free, sin disco: el contenedor arranca vacio en cada
 # deploy o reinicio. Este workflow guarda la cadena en la rama chain-state y el
 # nodo la restaura al arrancar mediante SNAPSHOT_URL.
+#
+# Dos motivos para que corra cada 5 minutos y no cada 15:
+#   - es lo maximo que se pierde si el contenedor se reinicia (antes 15 min);
+#   - sus peticiones cuentan como trafico y mantienen despierto al servicio, que
+#     en plan free se duerme a los 15 min sin visitas. Asi la cadena no se para.
+# Cada ejecucion reescribe la misma rama huerfana con force, sin acumular historia.
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -25,7 +31,9 @@ jobs:
       - name: Descargar snapshot del nodo
         run: |
           mkdir -p snapshot
-          curl -fsS --retry 3 --retry-delay 5 --max-time 90 https://blast-network.vip/internal/snapshot -o snapshot/chain.json
+          # Arranque en frio: el servicio puede tardar mas de un minuto en responder.
+          curl -fsS --retry 6 --retry-delay 20 --retry-all-errors --max-time 150 \
+            https://blast-network.vip/internal/snapshot -o snapshot/chain.json
           python3 -c "import json; d=json.load(open('snapshot/chain.json')); print('altura base:', d.get('baseHeight'), '| bloques:', len(d.get('blocks', [])))"
 
       - name: Publicar en la rama chain-state
