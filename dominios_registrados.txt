@@ -2,19 +2,23 @@
                     BLAST NETWORK - REGISTRO DE DOMINIOS
 ================================================================================
 
-Estos dominios están RESERVADOS en el código (src/network/completeEcosystem.js,
-constante RESERVED_DOMAINS) para la Billetera Maestra (Master Wallet). No están
-registrados en la cadena todavía: el registro on-chain exige una transacción con
-firma de la wallet madre.
+Estos dominios están REGISTRADOS EN LA CADENA a nombre de la Billetera Maestra
+(Master Wallet). Los reserva el propio nodo al arrancar
+(src/domains/reserved.js), sin cobro y por 100 años, así que no hace falta la
+clave privada de la wallet madre para darlos de alta.
+
+Comprobación en producción:
+  curl https://blast-network.vip/api/domains
+  https://blast-network.vip/explorer/domains
 
 DIRECCIÓN PROPIETARIA: 0xb8AE095350e8B141204b4bD61894be08EFed54fc
 
 LISTA DE DOMINIOS ACTIVOS:
 --------------------------------------------------------------------------------
-1. blastpad.blast           [RESERVADO / SISTEMA]
-2. blast.blast               [RESERVADO / SISTEMA]
-3. taktak.blast              [RESERVADO / SISTEMA]
-4. tudominiocripto.blast     [RESERVADO / SISTEMA]
+1. blastpad.blast           [REGISTRADO / SISTEMA]
+2. blast.blast               [REGISTRADO / SISTEMA]
+3. taktak.blast              [REGISTRADO / SISTEMA]
+4. tudominiocripto.blast     [REGISTRADO / SISTEMA]
 
 ESTADO DE RED:
 - Red: BLAST Mainnet
