@@ -1,8 +1,8 @@
 name: Snapshot de la cadena
 
-# El servicio corre en plan free, sin disco: el contenedor arranca vacío en cada
-# deploy o reinicio. Este workflow guarda la cadena en la rama `chain-state` y
-# el nodo la restaura al arrancar (SNAPSHOT_URL).
+# El servicio corre en plan free, sin disco: el contenedor arranca vacio en cada
+# deploy o reinicio. Este workflow guarda la cadena en la rama chain-state y el
+# nodo la restaura al arrancar mediante SNAPSHOT_URL.
 
 on:
   schedule:
@@ -25,19 +25,13 @@ jobs:
       - name: Descargar snapshot del nodo
         run: |
           mkdir -p snapshot
-          curl -fsS --retry 3 --max-time 90 \
-            https://blast-network.vip/internal/snapshot \
-            -o snapshot/chain.json
-          python3 - <<'PY'
-import json
-data = json.load(open('snapshot/chain.json'))
-print('altura base:', data.get('baseHeight'), '| bloques:', len(data.get('blocks', [])))
-PY
+          curl -fsS --retry 3 --retry-delay 5 --max-time 90 https://blast-network.vip/internal/snapshot -o snapshot/chain.json
+          python3 -c "import json; d=json.load(open('snapshot/chain.json')); print('altura base:', d.get('baseHeight'), '| bloques:', len(d.get('blocks', [])))"
 
       - name: Publicar en la rama chain-state
         run: |
-          git config user.name 'blast-snapshot'
-          git config user.email 'snapshot@blast.network'
+          git config user.name blast-snapshot
+          git config user.email snapshot@blast.network
           git checkout --orphan chain-state
           git rm -rf --cached . >/dev/null 2>&1 || true
           git add -f snapshot/chain.json
