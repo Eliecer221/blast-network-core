@@ -91,7 +91,7 @@ const LOTTERY_STATE = {
     ticketPrice: 10
 };
 
-const MOTHER_WALLET = '0x0F45711A8AB6393A504157F1DF327CED7231987B';
+const MOTHER_WALLET = '0xb8AE095350e8B141204b4bD61894be08EFed54fc';
 const BUYBACK_WALLET = '0x0000000000000000000000000000000000000006';
 
 console.log(`
@@ -132,53 +132,53 @@ console.log(`
 // 33 system-reserved + 2 foundational domains from BLAST spec
 const RESERVED_DOMAINS = [
     // Foundational
-    { name: 'blastpad', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'blastwallet', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
+    { name: 'blastpad', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'blastwallet', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
     // Infrastructure
-    { name: 'blast', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'network', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'node', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'miner', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'pool', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'explorer', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'api', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'rpc', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
+    { name: 'blast', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'network', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'node', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'miner', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'pool', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'explorer', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'api', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'rpc', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
     // Services
-    { name: 'dns', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'mail', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'hosting', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'ssl', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'marketplace', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'swap', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'bridge', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'oracle', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
+    { name: 'dns', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'mail', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'hosting', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'ssl', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'marketplace', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'swap', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'bridge', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'oracle', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
     // Administrative
-    { name: 'admin', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'system', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'registry', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'governance', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'foundation', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
+    { name: 'admin', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'system', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'registry', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'governance', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'foundation', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
     // Development
-    { name: 'docs', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'dev', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'testnet', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'faucet', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'github', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
+    { name: 'docs', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'dev', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'testnet', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'faucet', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'github', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
     // Community
-    { name: 'forum', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'blog', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'news', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'support', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'help', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
+    { name: 'forum', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'blog', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'news', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'support', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'help', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
     // Additional
-    { name: 'wallet', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'www', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'root', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'treasury', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'mining', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'staking', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'taktak', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' },
-    { name: 'tudominiocripto', owner: '0x0F45711A8AB6393A504157F1DF327CED7231987B' }
+    { name: 'wallet', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'www', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'root', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'treasury', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'mining', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'staking', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'taktak', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' },
+    { name: 'tudominiocripto', owner: '0xb8AE095350e8B141204b4bD61894be08EFed54fc' }
 ];
 
 app.get('/api/reserved-domains', (req, res) => {

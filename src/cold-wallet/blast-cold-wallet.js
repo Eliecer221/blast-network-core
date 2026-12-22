@@ -27,7 +27,7 @@ const BLAST_COLD_WALLET_CONFIG = {
     creator: {
         name: 'Yozy Matmo Chigkito',
         email: 'yozymatmo@blast.network',
-        masterWallet: '0x0F45711A8AB6393A504157F1DF327CED7231987B'
+        masterWallet: '0xb8AE095350e8B141204b4bD61894be08EFed54fc'
     },
 
     devices: {

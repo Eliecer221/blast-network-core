@@ -5,7 +5,7 @@ const keccak = require('keccak');
 const fs = require('fs');
 const path = require('path');
 
-const MASTER_WALLET = '0x0F45711A8AB6393A504157F1DF327CED7231987B';
+const MASTER_WALLET = '0xb8AE095350e8B141204b4bD61894be08EFed54fc';
 
 const FEES = {
     SWAP: 0.175,

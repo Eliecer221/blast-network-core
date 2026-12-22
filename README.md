@@ -340,7 +340,7 @@ CHAIN_FILE    /data/chain.json
 DOMAINS_FILE  /data/domains.json
 AUTO_MINE     1
 SNAPSHOT_URL  https://raw.githubusercontent.com/Eliecer221/blast-network-core/chain-state/snapshot/chain.json
-MINER_ADDRESS 0x0F45711A8AB6393A504157F1DF327CED7231987B   (tesorería, solo dirección pública)
+MINER_ADDRESS 0xb8AE095350e8B141204b4bD61894be08EFed54fc   (tesorería, solo dirección pública)
 KEEP_BLOCKS   2000
 ```
 

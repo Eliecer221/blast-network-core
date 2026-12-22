@@ -105,6 +105,6 @@ async function registerDomain(domain, owner, years = 1) {
 
 // Ejecutar registro si se llama directamente
 const domainToRegister = process.argv[2] || 'blast-network.blast';
-const ownerWallet = process.argv[3] || '0x0F45711A8AB6393A504157F1DF327CED7231987B';
+const ownerWallet = process.argv[3] || '0xb8AE095350e8B141204b4bD61894be08EFed54fc';
 
 registerDomain(domainToRegister, ownerWallet);
