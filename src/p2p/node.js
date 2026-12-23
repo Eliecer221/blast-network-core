@@ -653,7 +653,7 @@ class P2PNode extends EventEmitter {
             nodeId: this.identity.nodeId,
             networkId: this.networkId,
             port: this.port,
-            height: this.chain.chain.length - 1,
+            height: this.chain.getHeight(),
             work: this.chain.getChainWork().toString(),
             tip: this.chain.getLatestBlock().hash,
             supply: this.chain.getTotalSupply(),

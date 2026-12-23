@@ -85,6 +85,15 @@ node src/p2p/node-cli.js --ws-port 9345 --seeds wss://blast-network.vip/p2p
 
 El CLI acepta `--ws-port` para recibir peers por proxy y `--seeds` con URLs
 `ws://` o `wss://` además de `host:puerto`.
+
+La cadena pública se guarda podada (`KEEP_BLOCKS`), así que un nodo nuevo no
+puede validar desde el génesis: al pedir la cadena desde el bloque 0 el origen
+manda también el estado del checkpoint y el receptor lo adopta solo si no tiene
+historia propia (`Blockchain.replaceChain(blocks, snapshot)`). Ese tramo previo
+al checkpoint es de confianza; el resto se valida entero (enlace, PoW, firmas y
+calendario). El retarget de los primeros `RETARGET_WINDOW` bloques no es
+verificable sin la ventana anterior. Una cadena que no mejora la nuestra se
+ignora en silencio: no se expulsa al peer.
 ## Descubrimiento de peers
 
 - `hello` y `hello_ack` anuncian `listenPort`. Sin ese dato el puerto que se ve
