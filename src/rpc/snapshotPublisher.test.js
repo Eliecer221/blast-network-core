@@ -116,3 +116,32 @@ describe('publicador periódico', () => {
         expect(avisos[avisos.length - 1]).toContain('sin red');
     });
 });
+
+describe('estado del publicador', () => {
+    test('informa la última publicación y cuánto hace', async () => {
+        const publicador = iniciarPublicador({
+            intervaloMs: 60000,
+            token: 'token',
+            repo: 'x/y',
+            snapshot: async () => SNAPSHOT,
+            fetchImpl: githubFalso().fetchImpl,
+            log: () => {}
+        });
+
+        expect(publicador.estado()).toEqual({ activa: true, ultimaAltura: null, haceSegundos: null });
+
+        await publicador.publicar();
+        const estado = publicador.estado();
+
+        expect(estado.activa).toBe(true);
+        expect(estado.ultimaAltura).toBe(12);
+        expect(estado.haceSegundos).toBeGreaterThanOrEqual(0);
+        expect(estado.haceSegundos).toBeLessThan(5);
+
+        publicador.detener();
+    });
+
+    test('sin token no hay publicador', () => {
+        expect(iniciarPublicador({ intervaloMs: 1000, token: null, repo: 'x/y', snapshot: async () => ({}) })).toBeNull();
+    });
+});

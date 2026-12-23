@@ -144,6 +144,9 @@ function formatBlock(block, fullTransactions) {
 
 let restoredBlocks = 0;
 let lastSaveAt = null;
+// Vive en el módulo para que /health pueda informar del respaldo aunque el
+// publicador se cree dentro de start().
+let publicadorSnapshot = null;
 
 function saveChain() {
     if (!CHAIN_FILE) return;
@@ -368,7 +371,8 @@ app.get('/health', (req, res) => {
         supply: blockchain.getTotalSupply(),
         peers: 0,
         uptime: Math.floor(process.uptime()),
-        storage: describeStorage(CHAIN_FILE, { restoredBlocks, lastSaveAt, domains: readDomains(DOMAINS_FILE).length })
+        storage: describeStorage(CHAIN_FILE, { restoredBlocks, lastSaveAt, domains: readDomains(DOMAINS_FILE).length }),
+        snapshot: publicadorSnapshot ? publicadorSnapshot.estado() : { activa: false }
     });
 });
 
@@ -648,7 +652,7 @@ reserveBootDomains();
 // Copia de seguridad en la rama chain-state, hecha por el propio nodo. Sin token
 // el nodo funciona igual, solo que un reinicio recupera el último snapshot que
 // haya publicado alguien a mano.
-const publicadorSnapshot = iniciarPublicador({
+publicadorSnapshot = iniciarPublicador({
     intervaloMs: Number(process.env.SNAPSHOT_PUBLISH_MINUTES || 5) * 60 * 1000,
     token: process.env.SNAPSHOT_PUBLISH_TOKEN,
     repo: process.env.SNAPSHOT_REPO || 'Eliecer221/blast-network-core',

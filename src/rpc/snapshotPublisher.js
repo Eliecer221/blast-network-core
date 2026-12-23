@@ -91,6 +91,8 @@ function iniciarPublicador({
     if (!token) return null;
 
     let enCurso = false;
+    let ultimoExito = null;
+    let ultimaAltura = null;
 
     async function publicar() {
         if (enCurso) return null;
@@ -99,6 +101,9 @@ function iniciarPublicador({
         try {
             const datos = await snapshot();
             const resultado = await publicarSnapshot({ token, repo, branch, snapshot: datos, fetchImpl });
+
+            ultimoExito = Date.now();
+            ultimaAltura = resultado.altura;
 
             log(`snapshot publicado: altura ${resultado.altura} (${Math.round(resultado.bytes / 1024)} KB)`);
             return resultado;
@@ -115,6 +120,12 @@ function iniciarPublicador({
 
     return {
         publicar,
+        // Visible en /health: si el token caduca, el respaldo se para en silencio.
+        estado: () => ({
+            activa: true,
+            ultimaAltura,
+            haceSegundos: ultimoExito === null ? null : Math.round((Date.now() - ultimoExito) / 1000)
+        }),
         detener: () => clearInterval(temporizador)
     };
 }
