@@ -457,6 +457,28 @@
         <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-2">
           <header class="flex items-start justify-between gap-2">
             <div class="flex flex-col">
+              <h2 class="font-headline text-title-md text-light-on-surface">Minado</h2>
+              <p id="mining-detail" class="font-body text-body-sm text-light-on-surface-variant">Bloque nuevo cada 5 s</p>
+            </div>
+            <span id="mining-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-container-low border border-light-outline-variant font-body text-label-sm text-light-on-surface-variant shrink-0">
+              <span id="mining-badge-icon" class="material-symbols-outlined text-[14px]" aria-hidden="true">pending</span>
+              <span id="mining-badge-label">—</span>
+            </span>
+          </header>
+
+          <button type="button" id="btn-mining-toggle" class="w-full py-2.5 rounded-md bg-light-primary text-light-on-primary font-body text-label-lg flex items-center justify-center gap-2">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">hardware</span>
+            <span id="btn-mining-label">Consultar minado</span>
+          </button>
+
+          <p class="font-body text-body-sm text-light-on-surface-variant">
+            El reward va siempre a la dirección del nodo: <span id="mining-miner" class="font-mono text-mono-sm break-all text-light-on-surface">—</span>
+          </p>
+        </article>
+
+        <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-2">
+          <header class="flex items-start justify-between gap-2">
+            <div class="flex flex-col">
               <h2 class="font-headline text-title-md text-light-on-surface">Dominios .blast</h2>
               <p id="wallet-domains" class="font-body text-body-sm text-light-on-surface-variant">—</p>
             </div>
@@ -479,7 +501,7 @@
             <span class="material-symbols-outlined text-[20px] text-light-primary" aria-hidden="true">menu_book</span>
             <div class="flex flex-col">
               <h2 class="font-headline text-title-md text-light-on-surface">Manual rápido</h2>
-              <p class="font-body text-body-sm text-light-on-surface-variant">Todo lo que puedes hacer, en 6 pasos.</p>
+              <p class="font-body text-body-sm text-light-on-surface-variant">Todo lo que puedes hacer, en 7 pasos.</p>
             </div>
           </header>
 
@@ -524,6 +546,13 @@
               <div class="flex flex-col gap-0.5">
                 <h3 class="font-body text-label-lg text-light-on-surface">Registra tu dominio .blast</h3>
                 <p class="font-body text-body-sm text-light-on-surface-variant">En <strong class="font-semibold">Dominios</strong> compruebas si está libre y lo registras firmando con la billetera. Después puedes transferirlo o recibirlo por tu nombre.</p>
+              </div>
+            </li>
+            <li class="px-gutter-md py-3 flex gap-3">
+              <span class="w-6 h-6 mt-0.5 rounded-full bg-light-primary text-light-on-primary font-headline text-label-md flex items-center justify-center shrink-0">7</span>
+              <div class="flex flex-col gap-0.5">
+                <h3 class="font-body text-label-lg text-light-on-surface">Activa o pausa el minado</h3>
+                <p class="font-body text-body-sm text-light-on-surface-variant">En la tarjeta <strong class="font-semibold">Minado</strong> ves si el nodo está acuñando y pulsas para pausarlo o reanudarlo. Solo la billetera que cobra el reward puede hacerlo, y te pide firmar.</p>
               </div>
             </li>
           </ol>
@@ -578,6 +607,7 @@
             <div><dt class="font-body text-body-sm text-light-on-surface-variant">Uptime</dt><dd id="net-uptime" class="font-mono text-mono-md tabular-nums">—</dd></div>
             <div><dt class="font-body text-body-sm text-light-on-surface-variant">Mempool</dt><dd id="net-mempool" class="font-mono text-mono-md tabular-nums">—</dd></div>
             <div><dt class="font-body text-body-sm text-light-on-surface-variant">Chain ID</dt><dd id="net-chainid" class="font-mono text-mono-md">—</dd></div>
+            <div><dt class="font-body text-body-sm text-light-on-surface-variant">Minado</dt><dd id="net-mining" class="font-mono text-mono-md">—</dd></div>
             <div><dt class="font-body text-body-sm text-light-on-surface-variant">Cliente</dt><dd id="net-client" class="font-mono text-mono-sm">—</dd></div>
           </dl>
           <div class="pt-2.5 border-t border-light-outline-variant flex items-center justify-between gap-2">

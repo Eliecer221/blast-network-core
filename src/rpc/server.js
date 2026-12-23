@@ -6,7 +6,7 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 
 const { describeStorage } = require('./storage');
-const { Blockchain, Block, BLOCK_TIME, decodeRawTransaction, isValidAddress } = require('../blockchain');
+const { Blockchain, Block, BLOCK_TIME, decodeRawTransaction, isValidAddress, generateKeyPair } = require('../blockchain');
 const { readDomains, writeDomains } = require('./domainsState');
 const { DomainRegistry } = require('../domains/registry');
 const { reserveSystemDomains } = require('../domains/reserved');
@@ -16,6 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const { createAppApi } = require('../app/api');
 const { createExplorer } = require('../app/explorer');
+const { createMining } = require('./mining');
 
 const app = express();
 const server = http.createServer(app);
@@ -31,12 +32,32 @@ const CHAIN_FILE = process.env.CHAIN_FILE || null;
 const SNAPSHOT_URL = process.env.SNAPSHOT_URL || null;
 const DOMAINS_FILE = process.env.DOMAINS_FILE || path.join(__dirname, '../../data/domains.json');
 const AUTO_MINE = process.env.AUTO_MINE === '1';
-const MINER_ADDRESS = process.env.MINER_ADDRESS || null;
+const MINER_ADDRESS = process.env.MINER_ADDRESS || process.env.MOTHER_WALLET || null;
 const KEEP_BLOCKS = Number(process.env.KEEP_BLOCKS) || 0;
 
 // El RPC exige firma: una transacción sin firmar no puede mover fondos de
 // una dirección ajena aunque el cliente ponga el `from` que quiera.
 const blockchain = new Blockchain({ requireSignature: true });
+
+// Modo autónomo: un solo proceso sirve RPC, mina y persiste. Es lo que se
+// despliega en un contenedor. La app puede pausarlo y reanudarlo, pero el
+// reward sigue yendo siempre a la misma dirección.
+const minerAddress = MINER_ADDRESS || generateKeyPair().address;
+if (!MINER_ADDRESS) {
+    console.warn(`sin MINER_ADDRESS: el reward de este arranque va a ${minerAddress} y se pierde al reiniciar`);
+}
+
+const mining = createMining({
+    blockchain,
+    miner: minerAddress,
+    blockTime: BLOCK_TIME,
+    onBlock: () => saveChain(),
+    activo: AUTO_MINE
+});
+
+if (AUTO_MINE) {
+    console.log(`Auto-minado activo: reward a ${minerAddress} cada ${BLOCK_TIME} s`);
+}
 
 // Índice hash → bloque, para recibos y consultas por hash de transacción.
 let txIndexCache = { length: -1, map: new Map() };
@@ -251,7 +272,7 @@ app.get('/', (req, res) => {
 // Formato Prometheus: lo que necesita cualquier panel o alerta.
 // App unificada: se sirve desde el mismo nodo, así MetaMask y la interfaz
 // comparten origen y no hace falta configurar CORS ni un segundo servicio.
-app.use('/api', limiterApi, createAppApi({ blockchain }));
+app.use('/api', limiterApi, createAppApi({ blockchain, mining }));
 app.use('/explorer', createExplorer(blockchain, {
     chainId: CHAIN_ID,
     publicUrl: PUBLIC_URL,
@@ -279,6 +300,9 @@ app.get('/metrics', (req, res) => {
         '# HELP blast_difficulty Dificultad exigida al siguiente bloque',
         '# TYPE blast_difficulty gauge',
         `blast_difficulty ${blockchain.difficulty}`,
+        '# HELP blast_mining_activo 1 si el minero del nodo está encendido',
+        '# TYPE blast_mining_activo gauge',
+        `blast_mining_activo ${mining.estado().activo ? 1 : 0}`,
         '# HELP blast_pending_transactions Transacciones en mempool',
         '# TYPE blast_pending_transactions gauge',
         `blast_pending_transactions ${blockchain.pendingTransactions.length}`,
@@ -568,23 +592,6 @@ wss.on('connection', (ws) => {
     ws.send(JSON.stringify({ jsonrpc: '2.0', result: { version: '1.0.0' }, id: null }));
 });
 
-// Modo autónomo: un solo proceso sirve RPC, mina y persiste. Es lo que se
-// despliega en un contenedor.
-let autoMineTimer = null;
-function startAutoMining() {
-    if (!AUTO_MINE) return;
-    const miner = MINER_ADDRESS || require('../blockchain').generateKeyPair().address;
-    console.log(`Auto-minado activo: reward a ${miner} cada ${BLOCK_TIME} s`);
-    autoMineTimer = setInterval(() => {
-        try {
-            blockchain.minePendingTransactions(miner);
-            saveChain();
-        } catch (error) {
-            console.error(`fallo al minar: ${error.message}`);
-        }
-    }, BLOCK_TIME * 1000);
-}
-
 async function start() {
 // Los dominios del sistema se reservan a nombre de la wallet madre. Se hace
 // desde el nodo para no pedir su clave privada, y solo si aún no existen.
@@ -641,12 +648,11 @@ server.listen(PORT, () => {
     console.log(`Comisión:         ${info.feeRate * 100}% (${info.burnShare * 100}% quema)`);
     console.log(`Suministro neto:  ${info.totalSupply} BLAST`);
     console.log('========================================\n');
-    startAutoMining();
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
     process.on(signal, async () => {
-        if (autoMineTimer) clearInterval(autoMineTimer);
+        mining.desactivar();
         saveChain();
 
         // Render da unos segundos antes de matar el contenedor: se aprovecha para

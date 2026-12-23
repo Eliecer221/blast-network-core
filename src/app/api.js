@@ -1,17 +1,18 @@
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const QRCode = require('qrcode');
 
 const { renderPage } = require('./explorer');
 const { describeStorage } = require('../rpc/storage');
 const { isValidAddress, TOKENOMICS, CHAIN_ID } = require('../blockchain');
 const { DomainRegistry } = require('../domains/registry');
-const { verifyOwner } = require('../domains/auth');
+const { verifyOwner, recoverSigner } = require('../domains/auth');
 const { createFaucet } = require('./faucet');
 
 // API de la app: lee del mismo proceso, sin saltos HTTP al RPC.
-function createAppApi({ blockchain }) {
+function createAppApi({ blockchain, mining }) {
     const router = express.Router();
 
     const domainsFile = process.env.DOMAINS_FILE || path.join(__dirname, '../../data/domains.json');
@@ -407,6 +408,91 @@ function createAppApi({ blockchain }) {
             balance: result.balance,
             remainingToday: result.remainingToday
         });
+    });
+
+    // El minero del nodo lo enciende y lo apaga la app. Sin `mining` (tests de
+    // la API que no levantan el nodo) se responde 503 en vez de romper.
+    const limitarMinado = rateLimit({
+        windowMs: 60 * 1000,
+        max: 20,
+        standardHeaders: true,
+        legacyHeaders: false,
+        message: { error: 'Demasiados cambios de minado. Espera un minuto.' }
+    });
+
+    // El minero es quien manda: pausar o reanudar exige una firma de su wallet.
+    // La cadena del mensaje la sirve el nodo para que el cliente no la invente.
+    function mensajeMinado(activo) {
+        return [
+            'BLAST Network',
+            'accion: minado',
+            `estado: ${activo ? 'activar' : 'pausar'}`,
+            `cadena: ${blockchain.getTokenomics().chainId}`
+        ].join('\n');
+    }
+
+    function estadoMinado() {
+        if (!mining) return null;
+        return {
+            ...mining.estado(),
+            reward: blockchain.getTokenomics().nextBlockReward,
+            mensajes: { activar: mensajeMinado(true), pausar: mensajeMinado(false) }
+        };
+    }
+
+    router.get('/mining', (req, res) => {
+        const estado = estadoMinado();
+        if (!estado) return res.status(503).json({ error: 'Este nodo no expone el control de minado' });
+        res.json(estado);
+    });
+
+    router.post('/mining', limitarMinado, (req, res) => {
+        if (!mining) return res.status(503).json({ error: 'Este nodo no expone el control de minado' });
+
+        const cuerpo = req.body || {};
+        if (typeof cuerpo.activo !== 'boolean') {
+            return res.status(400).json({ error: 'activo debe ser true o false' });
+        }
+
+        const minero = String(mining.estado().minero || '').toLowerCase();
+
+        // Dos formas de autorizar: token de operador (curl) o firma del minero
+        // (la app). Sin una de las dos, cualquiera podría parar la red.
+        const exigido = process.env.MINING_ADMIN_TOKEN;
+        const token = req.get('x-mining-token') || String(cuerpo.token || '');
+        let autorizado = Boolean(exigido) && token === exigido;
+
+        if (!autorizado && token) {
+            return res.status(401).json({ error: 'Token de administración no válido' });
+        }
+
+        if (!autorizado) {
+            if (!cuerpo.firma) {
+                return res.status(401).json({
+                    error: 'Firma la orden con la billetera del minero',
+                    minero
+                });
+            }
+
+            let firmante = null;
+            try {
+                firmante = recoverSigner(mensajeMinado(cuerpo.activo), cuerpo.firma);
+            } catch (error) {
+                return res.status(400).json({ error: 'La firma no se pudo leer' });
+            }
+
+            if (firmante.toLowerCase() !== minero) {
+                return res.status(403).json({
+                    error: 'Solo la billetera del minero puede cambiar el minado',
+                    minero
+                });
+            }
+
+            autorizado = true;
+        }
+
+        mining.alternar(cuerpo.activo);
+        res.json(estadoMinado());
     });
 
     router.get('/config', (req, res) => {

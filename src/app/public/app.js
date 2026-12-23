@@ -7,7 +7,8 @@ const state = {
     status: null,
     provider: null,
     walletName: '',
-    manual: false
+    manual: false,
+    mining: null
 };
 
 // Brave Wallet, MetaMask, Coinbase y compañía se anuncian en el mismo sitio.
@@ -162,6 +163,51 @@ function cerrarPantalla() {
     cerrarPantallas();
 }
 
+function renderMinado(info) {
+    state.mining = info;
+    const activo = Boolean(info.activo);
+    const hace = info.ultimoBloqueHace;
+
+    setText('mining-badge-label', activo ? 'Minando' : 'En pausa');
+    setText('mining-badge-icon', activo ? 'bolt' : 'pause_circle');
+    document.getElementById('mining-badge').className =
+        'inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-body text-label-sm shrink-0 '
+        + (activo
+            ? 'bg-success-container text-on-success-container border-success-container'
+            : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant');
+
+    setText('mining-detail', activo
+        ? `Bloque #${info.altura.toLocaleString('es-ES')} · último hace ${hace === null ? '—' : duration(hace)} · ${info.reward} BLAST por bloque`
+        : `En pausa desde el bloque #${info.altura.toLocaleString('es-ES')} · no se acuñan BLAST`);
+
+    const firmante = state.provider && state.account ? String(state.account).toLowerCase() : null;
+    const puede = Boolean(firmante && info.minero && firmante === String(info.minero).toLowerCase());
+
+    setText('btn-mining-label', !firmante
+        ? 'Conectar billetera del minero'
+        : puede
+            ? (activo ? 'Pausar minado' : 'Activar minado')
+            : 'Solo el minero puede cambiarlo');
+
+    document.getElementById('btn-mining-toggle').className =
+        'w-full py-2.5 rounded-md font-body text-label-lg flex items-center justify-center gap-2 '
+        + (puede
+            ? (activo ? 'border border-light-primary text-light-primary' : 'bg-light-primary text-light-on-primary')
+            : 'border border-light-outline-variant text-light-on-surface-variant');
+
+    setText('mining-miner', info.minero || '—');
+    setText('net-mining', activo ? 'Activo' : 'En pausa');
+}
+
+async function refreshMinado() {
+    try {
+        renderMinado(await api('/api/mining'));
+    } catch (error) {
+        setText('net-mining', 'sin datos');
+        setText('btn-mining-label', 'Consultar minado');
+    }
+}
+
 function renderStatus(status) {
     state.status = status;
 
@@ -229,6 +275,7 @@ async function refresh() {
         const [status, blocks] = await Promise.all([api('/api/status'), api('/api/blocks?limit=8')]);
         renderStatus(status);
         renderBlocks(blocks);
+        await refreshMinado();
         if (state.account) await refreshAccount();
     } catch (error) {
         setBadge(false);
@@ -254,6 +301,7 @@ async function refreshAccount() {
         renderEarnings(earnings);
         renderMovements(activity.movements, 'wallet-movements', 4);
         renderMovements(activity.movements, 'activity-list', 25);
+        if (state.mining) renderMinado(state.mining);
     } catch (error) {
         setText('wallet-balance', '—');
     }
@@ -866,6 +914,58 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('hub-search-form').addEventListener('submit', runSearch);
     document.getElementById('btn-connect').addEventListener('click', connectWallet);
+
+    document.getElementById('btn-mining-toggle').addEventListener('click', async () => {
+        const info = state.mining;
+        if (!info) {
+            avisar('Todavía no sé quién mina. Espera un momento y vuelve a probar.');
+            return;
+        }
+
+        const objetivo = !info.activo;
+        const minero = String(info.minero || '').toLowerCase();
+
+        if (!state.provider || !state.account) {
+            avisar(`Para ${objetivo ? 'activar' : 'pausar'} el minado conecta la billetera del minero (${short(minero, 4)}).`);
+            return;
+        }
+
+        if (String(state.account).toLowerCase() !== minero) {
+            avisar(`Solo la billetera del minero (${short(minero, 4)}) puede cambiar el minado.`);
+            return;
+        }
+
+        const mensaje = (info.mensajes && info.mensajes[objetivo ? 'activar' : 'pausar']) || (objetivo ? 'activar' : 'pausar');
+        const boton = document.getElementById('btn-mining-toggle');
+        boton.disabled = true;
+
+        try {
+            const firma = await state.provider.request({
+                method: 'personal_sign',
+                params: [mensaje, state.account]
+            });
+
+            const respuesta = await fetch('/api/mining', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: JSON.stringify({ activo: objetivo, firma })
+            });
+            const estado = await respuesta.json();
+            if (!respuesta.ok) throw new Error(estado.error || 'No se pudo cambiar el minado.');
+
+            renderMinado(estado);
+            avisar(estado.activo
+                ? 'Minado activado: un bloque nuevo cada 5 s.'
+                : 'Minado en pausa: no se acuñan BLAST nuevos.');
+            refresh();
+        } catch (error) {
+            avisar(error && error.code === 4001
+                ? 'Cancelaste la firma en la billetera.'
+                : (error.message || 'No se pudo cambiar el minado.'));
+        } finally {
+            boton.disabled = false;
+        }
+    });
 
     document.getElementById('btn-manual-ayuda').addEventListener('click', () => {
         document.getElementById('manual-rapido').scrollIntoView({ block: 'start', behavior: 'smooth' });

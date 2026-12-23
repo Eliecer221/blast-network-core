@@ -149,3 +149,17 @@ npm run wallet            # CLI de wallet
   los mensajes de validación son los de la app, en español.
 - El limitador de peticiones va **solo** en `/api` y en el RPC (600/min por IP).
   Nunca lo pongas global: tumbaba la propia web y sus ficheros.
+- El minado se enciende y se apaga desde la app (`POST /api/mining`), pero el
+  **reward nunca cambia de destino**: `createMining()` en `src/rpc/mining.js`
+  recibe la dirección una sola vez (`MINER_ADDRESS` o, si falta, `MOTHER_WALLET`).
+  Sin `MINER_ADDRESS` el nodo paga a una clave aleatoria por arranque y esos BLAST
+  se pierden al reiniciar: en producción hay que fijar la variable en Render.
+- Pausar o reanudar exige **firma del minero** (`personal_sign` sobre el mensaje
+  que sirve `GET /api/mining` en `mensajes.activar`/`mensajes.pausar`). Sin firma
+  es 401; con la firma de otra cuenta, 403. Si el operador define
+  `MINING_ADMIN_TOKEN`, un `x-mining-token` válido salta la firma (para curl).
+  El limitador del endpoint es 20/min: no se puede usar para machacar la red.
+- La tarjeta «Minado» vive en la cartera y se repinta en cada `refresh()`: badge
+  verde con `blast_mining_activo`, altura, hace cuánto fue el último bloque y el
+  destino del reward. El botón se pinta deshabilitado si la billetera conectada
+  no es la del minero.

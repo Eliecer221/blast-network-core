@@ -253,11 +253,97 @@ describe('app servida', () => {
         });
     }
 
+    test('la cartera trae el botón de minado y el manual', async () => {
+        const html = await pagina();
+        expect(html).toContain('btn-mining-toggle');
+        expect(html).toContain('mining-badge');
+        expect(html).toContain('Activa o pausa el minado');
+    });
+
     test('la cartera trae el manual rápido y el modo consulta', async () => {
         const html = await pagina();
         expect(html).toContain('id="manual-rapido"');
         expect(html).toContain('Manual rápido');
         expect(html).toContain('id="manual-form"');
         expect(html).toContain('Usar una dirección sin conectar');
+    });
+});
+
+describe('botón de minado', () => {
+    const secp256k1 = require('secp256k1');
+    const { hashMessage } = require('../domains/auth');
+    const { generateKeyPair } = require('../blockchain');
+
+    function firmar(mensaje, privateKey) {
+        const clave = Buffer.from(String(privateKey).replace(/^0x/, ''), 'hex');
+        const firma = secp256k1.ecdsaSign(hashMessage(mensaje), clave);
+        return '0x' + Buffer.from(firma.signature).toString('hex') + (firma.recid + 27).toString(16);
+    }
+
+    function json(method, path, body, headers = {}) {
+        const payload = body === undefined ? null : JSON.stringify(body);
+        return new Promise((resolve, reject) => {
+            const request = http.request(`${baseUrl}${path}`, {
+                method,
+                headers: {
+                    Accept: 'application/json',
+                    ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}),
+                    ...headers
+                }
+            }, (response) => {
+                let data = '';
+                response.on('data', chunk => { data += chunk; });
+                response.on('end', () => resolve({ status: response.statusCode, body: JSON.parse(data) }));
+            });
+            request.on('error', reject);
+            if (payload) request.write(payload);
+            request.end();
+        });
+    }
+
+    test('el estado del minado dice si está activo y a quién paga', async () => {
+        const { status, body } = await json('GET', '/api/mining');
+        expect(status).toBe(200);
+        expect(typeof body.activo).toBe('boolean');
+        expect(body.blockTime).toBe(5);
+        expect(body.reward).toBeGreaterThan(0);
+        expect(body.mensajes.activar).toContain('accion: minado');
+        expect(body.mensajes.pausar).toContain('pausar');
+    });
+
+    test('sin firma responde 401 y no cambia nada', async () => {
+        const { status, body } = await json('POST', '/api/mining', { activo: false });
+        expect(status).toBe(401);
+        expect(body.minero).toMatch(/^0x[0-9a-f]{40}$/);
+    });
+
+    test('la firma de una cuenta ajena responde 403', async () => {
+        const { body: estado } = await json('GET', '/api/mining');
+        const intruso = generateKeyPair();
+        const { status } = await json('POST', '/api/mining', {
+            activo: !estado.activo,
+            firma: firmar(estado.mensajes[estado.activo ? 'pausar' : 'activar'], intruso.privateKey)
+        });
+        expect(status).toBe(403);
+    });
+
+    test('rechaza un valor que no es booleano', async () => {
+        const { status, body } = await json('POST', '/api/mining', { activo: 'sí' });
+        expect(status).toBe(400);
+        expect(body.error).toContain('activo');
+    });
+
+    test('con el token del operador se apaga y se enciende', async () => {
+        process.env.MINING_ADMIN_TOKEN = 'token-de-prueba';
+        try {
+            const apagado = await json('POST', '/api/mining', { activo: false }, { 'x-mining-token': 'token-de-prueba' });
+            expect(apagado.status).toBe(200);
+            expect(apagado.body.activo).toBe(false);
+
+            const encendido = await json('POST', '/api/mining', { activo: true }, { 'x-mining-token': 'token-de-prueba' });
+            expect(encendido.body.activo).toBe(true);
+        } finally {
+            delete process.env.MINING_ADMIN_TOKEN;
+        }
     });
 });

@@ -124,3 +124,127 @@ describe('API de la app', () => {
         expect(body.burnShare).toBe(0.5);
     });
 });
+
+describe('control de minado en la app', () => {
+    const secp256k1 = require('secp256k1');
+    const { hashMessage } = require('../domains/auth');
+    const { generateKeyPair } = require('../blockchain');
+
+    function firmar(mensaje, privateKey) {
+        const clave = Buffer.from(String(privateKey).replace(/^0x/, ''), 'hex');
+        const firma = secp256k1.ecdsaSign(hashMessage(mensaje), clave);
+        return '0x' + Buffer.from(firma.signature).toString('hex') + (firma.recid + 27).toString(16);
+    }
+
+    async function levantar(mining) {
+        const app = express();
+        app.use(express.json());
+        app.use('/api', createAppApi({ blockchain, mining }));
+        const extra = await new Promise((resolve) => {
+            const s = app.listen(0, '127.0.0.1', () => resolve(s));
+        });
+        const url = `http://127.0.0.1:${extra.address().port}`;
+
+        const pedir = (method, path, body, headers = {}) => new Promise((resolve, reject) => {
+            const payload = body === undefined ? null : JSON.stringify(body);
+            const req = http.request(`${url}${path}`, {
+                method,
+                headers: {
+                    Accept: 'application/json',
+                    ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}),
+                    ...headers
+                }
+            }, (response) => {
+                let data = '';
+                response.on('data', chunk => { data += chunk; });
+                response.on('end', () => resolve({ status: response.statusCode, body: JSON.parse(data) }));
+            });
+            req.on('error', reject);
+            if (payload) req.write(payload);
+            req.end();
+        });
+
+        return { pedir, cerrar: () => new Promise(r => extra.close(r)) };
+    }
+
+    function controlador(minero) {
+        let activo = false;
+        return {
+            estado: () => ({ activo, minero, blockTime: 5, altura: 3, ultimoBloqueHace: 4, bloquesMinados: 0 }),
+            alternar: (valor) => { activo = valor; }
+        };
+    }
+
+    test('sin controlador de minado responde 503 en vez de romperse', async () => {
+        const { status, body } = await get('/api/mining');
+        expect(status).toBe(503);
+        expect(body.error).toContain('minado');
+    });
+
+    test('sin firma no se puede parar el minado de nadie', async () => {
+        const minero = generateKeyPair().address;
+        const servidor = await levantar(controlador(minero));
+        try {
+            const { status, body } = await servidor.pedir('POST', '/api/mining', { activo: false });
+            expect(status).toBe(401);
+            expect(body.minero).toBe(minero.toLowerCase());
+        } finally {
+            await servidor.cerrar();
+        }
+    });
+
+    test('la firma de otra cuenta no autoriza el cambio', async () => {
+        const minero = generateKeyPair().address;
+        const intruso = generateKeyPair();
+        const servidor = await levantar(controlador(minero));
+        try {
+            const { body: estado } = await servidor.pedir('GET', '/api/mining');
+            const firma = firmar(estado.mensajes.pausar, intruso.privateKey);
+            const { status, body } = await servidor.pedir('POST', '/api/mining', { activo: false, firma });
+            expect(status).toBe(403);
+            expect(body.error).toContain('minero');
+        } finally {
+            await servidor.cerrar();
+        }
+    });
+
+    test('el minero firma y el minado se pausa o se reanuda', async () => {
+        const llave = generateKeyPair();
+        const servidor = await levantar(controlador(llave.address));
+        try {
+            const { body: estado } = await servidor.pedir('GET', '/api/mining');
+
+            const pausar = await servidor.pedir('POST', '/api/mining', {
+                activo: false,
+                firma: firmar(estado.mensajes.pausar, llave.privateKey)
+            });
+            expect(pausar.status).toBe(200);
+            expect(pausar.body.activo).toBe(false);
+
+            const reanudar = await servidor.pedir('POST', '/api/mining', {
+                activo: true,
+                firma: firmar(estado.mensajes.activar, llave.privateKey)
+            });
+            expect(reanudar.status).toBe(200);
+            expect(reanudar.body.activo).toBe(true);
+        } finally {
+            await servidor.cerrar();
+        }
+    });
+
+    test('el operador también puede con su token, sin firma', async () => {
+        const servidor = await levantar(controlador(generateKeyPair().address));
+        process.env.MINING_ADMIN_TOKEN = 'secreto-de-prueba';
+        try {
+            const { status, body } = await servidor.pedir('POST', '/api/mining', { activo: true }, { 'x-mining-token': 'secreto-de-prueba' });
+            expect(status).toBe(200);
+            expect(body.activo).toBe(true);
+
+            const sinToken = await servidor.pedir('POST', '/api/mining', { activo: false });
+            expect(sinToken.status).toBe(401);
+        } finally {
+            delete process.env.MINING_ADMIN_TOKEN;
+            await servidor.cerrar();
+        }
+    });
+});
