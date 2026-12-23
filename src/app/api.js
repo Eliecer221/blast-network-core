@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
+const QRCode = require('qrcode');
 
 const { renderPage } = require('./explorer');
 const { describeStorage } = require('../rpc/storage');
@@ -314,6 +315,72 @@ function createAppApi({ blockchain }) {
             balance: blockchain.getBalance(address),
             nonce: blockchain.getTransactionCount(address)
         });
+    });
+
+    // Ganancias de una cuenta: lo que ha entrado (transferencias y minería) y lo
+    // que le dio el faucet, más lo que tiene disponible para retirar.
+    router.get('/earnings/:address', (req, res) => {
+        const address = String(req.params.address || '').toLowerCase();
+
+        if (!isValidAddress(address)) {
+            return domainError(res, 400, 'Dirección no válida');
+        }
+
+        const { received, mined } = blockchain.getEarnings(address);
+        const delFaucet = faucet.grantsFor(address).reduce((total, g) => total + Number(g.amount || 0), 0);
+
+        res.json({
+            address,
+            received,
+            mined,
+            faucet: delFaucet,
+            total: received + mined + delFaucet,
+            available: blockchain.getBalance(address)
+        });
+    });
+
+    router.get('/activity/:address', (req, res) => {
+        const address = String(req.params.address || '').toLowerCase();
+
+        if (!isValidAddress(address)) {
+            return domainError(res, 400, 'Dirección no válida');
+        }
+
+        const limite = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
+
+        const movimientos = blockchain.getActivity(address, limite);
+
+        const delFaucet = faucet.grantsFor(address).slice(-limite).map((g) => ({
+            type: 'faucet',
+            direction: 'in',
+            from: null,
+            to: address,
+            amount: Number(g.amount) || 0,
+            height: null,
+            timestamp: new Date(g.at).getTime()
+        }));
+
+        const todo = movimientos.concat(delFaucet)
+            .sort((a, b) => Number(b.timestamp) - Number(a.timestamp))
+            .slice(0, limite);
+
+        res.json({ address, movements: todo });
+    });
+
+    // QR de una dirección para la pantalla de recibir.
+    router.get('/qr/:address', async (req, res) => {
+        const address = String(req.params.address || '').toLowerCase();
+
+        if (!isValidAddress(address)) {
+            return domainError(res, 400, 'Dirección no válida');
+        }
+
+        try {
+            const svg = await QRCode.toString(address, { type: 'svg', margin: 1, width: 240 });
+            res.type('image/svg+xml').set('Cache-Control', 'public, max-age=86400').send(svg);
+        } catch (error) {
+            domainError(res, 500, 'No se pudo generar el QR');
+        }
     });
 
     router.get('/faucet', (req, res) => {

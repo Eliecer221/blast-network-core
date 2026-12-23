@@ -50,6 +50,8 @@ function setText(id, value) {
 }
 
 function showView(name) {
+    cerrarPantallas();
+
     document.querySelectorAll('[data-app-view]').forEach(section => {
         section.hidden = section.dataset.appView !== name;
     });
@@ -62,9 +64,40 @@ function showView(name) {
         }
     });
 
-    const titles = { resumen: 'Resumen', wallet: 'Wallet', red: 'Red' };
+    const titles = { resumen: 'Resumen', wallet: 'Cartera', actividad: 'Actividad', red: 'Red' };
     setText('topbar-subtitle', `${titles[name]} · ID ${CHAIN_ID}`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// Una pantalla por acción, como en MetaMask: se abre encima de la pestaña y se
+// cierra con la flecha o con el gesto de atrás del teléfono.
+function abrirPantalla(nombre) {
+    const pantalla = document.querySelector(`[data-screen="${nombre}"]`);
+    if (!pantalla) return;
+
+    document.querySelectorAll('[data-screen]').forEach(seccion => {
+        seccion.hidden = seccion !== pantalla;
+    });
+    document.body.style.overflow = 'hidden';
+    history.pushState({ pantalla: nombre }, '', `#${nombre}`);
+
+    if (nombre === 'recibir') prepararRecibir();
+    if (nombre === 'ganancias' || nombre === 'retirar') refreshAccount();
+}
+
+function cerrarPantallas() {
+    document.querySelectorAll('[data-screen]').forEach(seccion => {
+        seccion.hidden = true;
+    });
+    document.body.style.overflow = '';
+}
+
+function cerrarPantalla() {
+    if (history.state && history.state.pantalla) {
+        history.back();
+        return;
+    }
+    cerrarPantallas();
 }
 
 function renderStatus(status) {
@@ -142,15 +175,95 @@ async function refresh() {
 
 async function refreshAccount() {
     if (!state.account) return;
+
     try {
-        const info = await api(`/api/address/${state.account}`);
+        const [info, earnings, activity] = await Promise.all([
+            api(`/api/address/${state.account}`),
+            api(`/api/earnings/${state.account}`),
+            api(`/api/activity/${state.account}?limit=25`)
+        ]);
+
+        state.balance = Number(info.balance) || 0;
         setText('wallet-balance', `${formatBlast(info.balance)} BLAST`);
-        setText('wallet-nonce', String(info.nonce));
+        setText('wallet-nonce', `nonce ${info.nonce}`);
         setText('wallet-address', info.address);
         setText('account-chip-label', short(info.address, 4));
+
+        renderEarnings(earnings);
+        renderMovements(activity.movements, 'wallet-movements', 4);
+        renderMovements(activity.movements, 'activity-list', 25);
     } catch (error) {
         setText('wallet-balance', '—');
     }
+}
+
+const MOVEMENT_ICON = { recibido: 'south_west', enviado: 'north_east', mineria: 'diamond', faucet: 'water_drop' };
+const MOVEMENT_LABEL = { recibido: 'Recibido', enviado: 'Enviado', mineria: 'Minería', faucet: 'Faucet' };
+
+function renderMovements(lista, destinoId, limite = 20) {
+    const node = document.getElementById(destinoId);
+    if (!node) return;
+
+    if (!lista || !lista.length) {
+        node.innerHTML = '<li class="px-gutter-md py-3 font-body text-body-sm text-light-on-surface-variant">Todavía no hay movimientos.</li>';
+        return;
+    }
+
+    node.innerHTML = lista.slice(0, limite).map(movimiento => {
+        const entra = movimiento.direction === 'in';
+        const signo = entra ? '+' : '−';
+        const color = entra ? 'text-success' : 'text-light-on-surface';
+        const icono = MOVEMENT_ICON[movimiento.type] || 'swap_horiz';
+        const etiqueta = MOVEMENT_LABEL[movimiento.type] || movimiento.type;
+
+        let detalle = 'faucet';
+        if (movimiento.type === 'mineria') detalle = `bloque ${movimiento.height}`;
+        else if (movimiento.type !== 'faucet') {
+            detalle = entra ? `de ${short(movimiento.from, 4)}` : `a ${short(movimiento.to, 4)}`;
+        }
+
+        const enlace = movimiento.hash
+            ? `<a href="/explorer/tx/0x${movimiento.hash}" class="font-mono text-mono-sm text-light-primary underline">${short(movimiento.hash, 6)}</a>`
+            : '';
+
+        return `<li class="px-gutter-md py-3 flex items-center gap-3">
+            <span class="w-8 h-8 rounded-full bg-light-surface-container-low flex items-center justify-center shrink-0" aria-hidden="true"><span class="material-symbols-outlined text-[16px] text-light-on-surface-variant">${icono}</span></span>
+            <span class="flex flex-col flex-1 min-w-0">
+                <span class="font-body text-body-md text-light-on-surface">${etiqueta} ${enlace}</span>
+                <span class="font-body text-body-sm text-light-on-surface-variant truncate">${detalle} · ${ago(Number(movimiento.timestamp))}</span>
+            </span>
+            <span class="font-mono text-mono-md tabular-nums ${color}">${signo}${formatBlast(movimiento.amount)}</span>
+        </li>`;
+    }).join('');
+}
+
+function renderEarnings(datos) {
+    state.earnings = datos;
+
+    const total = Number(datos.total) || 0;
+    const disponible = Number(datos.available) || 0;
+    const detalle = `Minería ${formatBlast(datos.mined)} · Recibido ${formatBlast(datos.received)} · Faucet ${formatBlast(datos.faucet)}`;
+
+    setText('wallet-earnings', `${formatBlast(total)} BLAST`);
+    setText('wallet-earnings-detail', detalle);
+    setText('earnings-total', `${formatBlast(total)} BLAST`);
+    setText('earnings-available', `Disponible ahora: ${formatBlast(disponible)} BLAST`);
+    setText('earnings-mining', `${formatBlast(datos.mined)} BLAST`);
+    setText('earnings-received', `${formatBlast(datos.received)} BLAST`);
+    setText('earnings-faucet', `${formatBlast(datos.faucet)} BLAST`);
+    setText('withdraw-available', `${formatBlast(disponible)} BLAST`);
+    setText('withdraw-earnings', `Ganancias acumuladas: ${formatBlast(total)} BLAST`);
+}
+
+function prepararRecibir() {
+    if (!state.account) {
+        setText('receive-address', 'Conecta MetaMask para ver tu dirección.');
+        document.getElementById('receive-qr').removeAttribute('src');
+        return;
+    }
+
+    setText('receive-address', state.account);
+    document.getElementById('receive-qr').src = `/api/qr/${state.account}`;
 }
 
 function metamaskDeepLink() {
@@ -166,11 +279,25 @@ function showWalletHelp() {
     help.hidden = false;
 }
 
-async function connectWallet() {
-    const status = document.getElementById('send-status');
+function avisar(texto) {
+    let toast = document.getElementById('app-toast');
 
+    if (!toast) {
+        toast = document.createElement('p');
+        toast.id = 'app-toast';
+        toast.setAttribute('role', 'status');
+        toast.className = 'fixed bottom-20 inset-x-0 z-50 mx-auto max-w-[430px] px-gutter-md font-body text-body-sm text-light-on-primary bg-light-primary rounded-md py-2 text-center';
+        document.body.appendChild(toast);
+    }
+
+    toast.textContent = texto;
+    clearTimeout(avisar.temporizador);
+    avisar.temporizador = setTimeout(() => toast.remove(), 4000);
+}
+
+async function connectWallet() {
     if (!window.ethereum) {
-        status.textContent = 'Abre esta app dentro de MetaMask para conectar.';
+        avisar('Abre esta app dentro de MetaMask para conectar.');
         showWalletHelp();
         return;
     }
@@ -179,9 +306,9 @@ async function connectWallet() {
     try {
         accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
     } catch (error) {
-        status.textContent = error && error.code === 4001
+        avisar(error && error.code === 4001
             ? 'Cancelaste la conexión en MetaMask.'
-            : 'MetaMask no completó la conexión. Inténtalo otra vez.';
+            : 'MetaMask no completó la conexión. Inténtalo otra vez.');
         return;
     }
 
@@ -211,6 +338,7 @@ async function connectWallet() {
 
     setText('btn-connect', 'Wallet conectada');
     await refreshAccount();
+    loadDomains();
 }
 
 function domainMessage({ action, name, owner, extra }) {
@@ -382,24 +510,27 @@ async function resolveDestination() {
     }
 }
 
-async function sendTransaction(event) {
-    event.preventDefault();
+function actualizarComision() {
+    const cantidad = Number(document.getElementById('send-amount').value) || 0;
+    const comision = cantidad * 0.01;
 
-    const to = document.getElementById('send-to').value.trim();
-    const amount = Number(document.getElementById('send-amount').value);
-    const status = document.getElementById('send-status');
+    setText('send-fee', cantidad > 0
+        ? `Comisión del 1 %: ${formatBlast(comision)} BLAST (la mitad se quema).`
+        : 'Comisión del 1 % (la mitad se quema).');
+}
 
+async function enviarBlast({ to, amount, status }) {
     if (!state.account || !window.ethereum) {
         status.textContent = 'Conecta MetaMask primero.';
-        return;
+        return false;
     }
     if (!/^0x[0-9a-fA-F]{40}$/.test(to)) {
         status.textContent = 'La dirección de destino no es válida.';
-        return;
+        return false;
     }
     if (!(amount > 0)) {
         status.textContent = 'La cantidad debe ser mayor que cero.';
-        return;
+        return false;
     }
 
     try {
@@ -414,11 +545,45 @@ async function sendTransaction(event) {
         status.textContent = `Enviada ${short(hash, 8)}. Esperando confirmación…`;
         await waitForReceipt(hash);
         status.textContent = `Confirmada ${short(hash, 8)}.`;
-        document.getElementById('send-form').reset();
         await refresh();
+        return true;
     } catch (error) {
         status.textContent = error.message || 'No se pudo enviar.';
+        return false;
     }
+}
+
+async function sendTransaction(event) {
+    event.preventDefault();
+
+    const enviado = await enviarBlast({
+        to: document.getElementById('send-to').value.trim(),
+        amount: Number(document.getElementById('send-amount').value),
+        status: document.getElementById('send-status')
+    });
+
+    if (enviado) document.getElementById('send-form').reset();
+}
+
+async function withdrawTransaction(event) {
+    event.preventDefault();
+
+    const cantidad = Number(document.getElementById('withdraw-amount').value);
+    const disponible = Number((state.earnings && state.earnings.available) || state.balance || 0);
+    const status = document.getElementById('withdraw-status');
+
+    if (cantidad > disponible + 1e-9) {
+        status.textContent = `Solo tienes ${formatBlast(disponible)} BLAST disponible.`;
+        return;
+    }
+
+    const retirado = await enviarBlast({
+        to: document.getElementById('withdraw-to').value.trim(),
+        amount: cantidad,
+        status
+    });
+
+    if (retirado) document.getElementById('withdraw-form').reset();
 }
 
 async function waitForReceipt(hash, timeoutMs = 30000) {
@@ -511,13 +676,39 @@ function tickClock() {
 }
 
 function loadDomains() {
-    api('/api/domains').then(list => {
-        const node = document.getElementById('domains-list');
-        if (!list.length) return;
-        node.innerHTML = list.slice(0, 20).map(domain => `
+    api('/api/domains').then(lista => {
+        const cuenta = (state.account || '').toLowerCase();
+        const mios = cuenta ? lista.filter(dominio => String(dominio.owner || '').toLowerCase() === cuenta) : [];
+
+        setText('wallet-domains', `${lista.length} registrados · ${mios.length} tuyos`);
+
+        const recientes = document.getElementById('domains-list');
+        if (recientes && lista.length) {
+            recientes.innerHTML = lista.slice(0, 20).map(dominio => `
             <li class="px-gutter-md py-2.5 flex items-center justify-between gap-2">
-                <span class="font-mono text-mono-md text-light-on-surface truncate">${domain.name}</span>
-                <span class="font-mono text-mono-sm text-light-on-surface-variant">${short(domain.owner, 4)}</span>
+                <a href="/explorer/domain/${dominio.name}" class="font-mono text-mono-md text-light-primary truncate">${dominio.name}</a>
+                <span class="font-mono text-mono-sm text-light-on-surface-variant">${short(dominio.owner, 4)}</span>
+            </li>
+        `).join('');
+        }
+
+        const node = document.getElementById('my-domains');
+        if (!node) return;
+
+        if (!cuenta) {
+            node.innerHTML = '<li class="px-gutter-md py-3 font-body text-body-sm text-light-on-surface-variant">Conecta tu billetera para verlos.</li>';
+            return;
+        }
+
+        if (!mios.length) {
+            node.innerHTML = '<li class="px-gutter-md py-3 font-body text-body-sm text-light-on-surface-variant">Todavía no tienes dominios. Registra uno arriba.</li>';
+            return;
+        }
+
+        node.innerHTML = mios.map(dominio => `
+            <li class="px-gutter-md py-3 flex items-center justify-between gap-2">
+                <a href="/explorer/domain/${dominio.name}" class="font-mono text-mono-md text-light-primary truncate">${dominio.name}</a>
+                <span class="font-body text-body-sm text-light-on-surface-variant">${dominio.expiresAt ? new Date(dominio.expiresAt).toLocaleDateString('es-ES') : ''}</span>
             </li>
         `).join('');
     }).catch(() => {});
@@ -550,8 +741,53 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btn-copy-address').addEventListener('click', async () => {
         if (!state.account) return;
         await navigator.clipboard.writeText(state.account);
-        setText('send-status', 'Dirección copiada.');
+        avisar('Dirección copiada.');
     });
+
+    document.querySelectorAll('[data-open-screen]').forEach(button => {
+        button.addEventListener('click', () => abrirPantalla(button.dataset.openScreen));
+    });
+
+    document.querySelectorAll('[data-close-screen]').forEach(button => {
+        button.addEventListener('click', () => cerrarPantalla());
+    });
+
+    window.addEventListener('popstate', () => {
+        if (!history.state || !history.state.pantalla) cerrarPantallas();
+    });
+
+    document.getElementById('btn-send-max').addEventListener('click', () => {
+        const disponible = Number((state.earnings && state.earnings.available) || state.balance || 0);
+        document.getElementById('send-amount').value = Math.floor(disponible * 1e6) / 1e6;
+        actualizarComision();
+    });
+
+    document.getElementById('send-amount').addEventListener('input', actualizarComision);
+
+    document.getElementById('btn-withdraw-all').addEventListener('click', () => {
+        const disponible = Number((state.earnings && state.earnings.available) || state.balance || 0);
+        document.getElementById('withdraw-amount').value = Math.floor(disponible * 1e6) / 1e6;
+    });
+
+    document.getElementById('withdraw-form').addEventListener('submit', withdrawTransaction);
+
+    document.getElementById('btn-copy-receive').addEventListener('click', async () => {
+        if (!state.account) return;
+        await navigator.clipboard.writeText(state.account);
+        avisar('Dirección copiada.');
+    });
+
+    document.getElementById('btn-share-receive').addEventListener('click', async () => {
+        if (!state.account) return;
+        if (navigator.share) {
+            await navigator.share({ title: 'Mi dirección BLAST', text: state.account }).catch(() => {});
+            return;
+        }
+        await navigator.clipboard.writeText(state.account);
+        avisar('Dirección copiada.');
+    });
+
+    document.getElementById('btn-activity-refresh').addEventListener('click', () => refreshAccount());
 
     api('/api/config').then(config => {
         setText('net-rpc', window.location.origin);

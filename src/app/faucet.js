@@ -113,7 +113,13 @@ function createFaucet({ domainsFile, blockchain, config = CONFIG, now = () => Da
         return { ok: true, status: 200, amount: config.amount, balance, remainingToday: Math.max(0, config.dailyCap - usadoHoy - config.amount) };
     }
 
-    return { status, drip, config };
+    // Entregas ya hechas a una dirección: la pantalla de ganancias las suma.
+    function grantsFor(address) {
+        const objetivo = String(address || '').toLowerCase();
+        return grants().filter((g) => g.address === objetivo);
+    }
+
+    return { status, drip, grantsFor, config };
 }
 
 module.exports = { createFaucet, CONFIG };

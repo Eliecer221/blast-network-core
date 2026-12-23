@@ -309,6 +309,11 @@ class Blockchain {
         // Lo que emite el faucet no pasa por ningún bloque: se cuenta aparte
         // para que suministro = emitido - quemado siga cuadrando.
         this.faucetEmitted = 0;
+        // Ingresos por cuenta: transferencias recibidas y recompensas de minería.
+        // Se llevan aparte del saldo porque el saldo baja al enviar y las
+        // ganancias de una cuenta no deben bajar por gastar lo ganado.
+        this.income = new Map();
+        this.miningIncome = new Map();
         // Cambios de saldo hechos por la app (quemas, comisiones al minero).
         // No están en ningún bloque, así que se guardan aparte y se reaplican
         // cuando el estado se reconstruye desde los bloques.
@@ -456,11 +461,13 @@ class Blockchain {
             this.balances.set(clave(tx.from), (this.balances.get(clave(tx.from)) || 0) - total);
             this.balances.set(clave(tx.to), (this.balances.get(clave(tx.to)) || 0) + Number(tx.amount));
             this.nonces.set(clave(tx.from), (this.nonces.get(clave(tx.from)) || 0) + 1);
+            this.income.set(clave(tx.to), (this.income.get(clave(tx.to)) || 0) + Number(tx.amount));
             this.chainBurned += fee * TOKENOMICS.burnShare;
         }
 
         this.chainEmitted += Number(rewardTx.emission);
         this.balances.set(clave(rewardTx.to), (this.balances.get(clave(rewardTx.to)) || 0) + Number(rewardTx.amount));
+        this.miningIncome.set(clave(rewardTx.to), (this.miningIncome.get(clave(rewardTx.to)) || 0) + Number(rewardTx.amount));
     }
 
     dropConfirmedTransactions(block) {
@@ -562,6 +569,8 @@ class Blockchain {
 
         this.balances = new Map();
         this.nonces = new Map();
+        this.income = new Map();
+        this.miningIncome = new Map();
         this.chainEmitted = 0;
         this.chainBurned = 0;
         this.difficulty = 1;
@@ -693,6 +702,55 @@ class Blockchain {
         return this.balances.get(clave(address)) || 0;
     }
 
+    // Lo que ha entrado en una cuenta: transferencias recibidas y recompensas
+    // de minería. No baja al gastar; es el historial de lo ganado.
+    getEarnings(address) {
+        const k = clave(address);
+
+        return {
+            received: this.income.get(k) || 0,
+            mined: this.miningIncome.get(k) || 0
+        };
+    }
+
+    // Movimientos de una cuenta, del más reciente al más antiguo. Recorre la
+    // cadena que el nodo conserva (KEEP_BLOCKS), no todo el histórico.
+    getActivity(address, limit = 20) {
+        const k = clave(address);
+        const movimientos = [];
+
+        for (let i = this.chain.length - 1; i >= 1 && movimientos.length < limit; i--) {
+            const block = this.chain[i];
+
+            for (let j = (block.transactions || []).length - 1; j >= 0 && movimientos.length < limit; j--) {
+                const tx = block.transactions[j];
+                const desde = clave(tx.from);
+                const hacia = clave(tx.to);
+
+                if (tx.isReward && hacia !== k) continue;
+                if (!tx.isReward && desde !== k && hacia !== k) continue;
+
+                // Mismo criterio que el explorador para que el enlace resuelva.
+                const hash = tx.hash
+                    ? String(tx.hash).replace(/^0x/, '')
+                    : crypto.createHash('sha256').update(JSON.stringify(tx)).digest('hex');
+
+                movimientos.push({
+                    hash,
+                    type: tx.isReward ? 'mineria' : (hacia === k ? 'recibido' : 'enviado'),
+                    direction: hacia === k ? 'in' : 'out',
+                    from: tx.from,
+                    to: tx.to,
+                    amount: Number(tx.amount) || 0,
+                    height: block.index,
+                    timestamp: block.timestamp
+                });
+            }
+        }
+
+        return movimientos;
+    }
+
     // Nonce que debe usar el cliente en su próxima transacción.
     getTransactionCount(address) {
         return (this.nonces.get(clave(address)) || 0) + this.pendingCountBy(address);
@@ -730,6 +788,8 @@ class Blockchain {
                 difficulty: this.difficulty,
                 appBurned: this.appBurned,
                 faucetEmitted: this.faucetEmitted,
+                income: Array.from(this.income.entries()),
+                miningIncome: Array.from(this.miningIncome.entries()),
                 appPool: this.appPool,
                 appDeltas: [...this.appDeltas.entries()]
             },
@@ -755,6 +815,8 @@ class Blockchain {
         this.appDeltas = mapaNormalizado(snapshot.state && snapshot.state.appDeltas);
         this.appBurned = (snapshot.state && snapshot.state.appBurned) || 0;
         this.faucetEmitted = (snapshot.state && snapshot.state.faucetEmitted) || 0;
+        this.income = mapaNormalizado(snapshot.state && snapshot.state.income);
+        this.miningIncome = mapaNormalizado(snapshot.state && snapshot.state.miningIncome);
         this.appPool = (snapshot.state && snapshot.state.appPool) || 0;
 
         if (this.baseHeight === 0) {
