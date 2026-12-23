@@ -464,7 +464,7 @@ class P2PNode extends EventEmitter {
         if (this.seenBlocks.has(block.hash)) return;
         this.rememberBlock(block.hash);
 
-        if (block.index === this.chain.chain.length && block.previousHash === this.chain.getLatestBlock().hash) {
+        if (block.index === this.chain.getHeight() + 1 && block.previousHash === this.chain.getLatestBlock().hash) {
             const check = this.chain.validateBlock(block);
             if (!check.valid) {
                 this.stats.blocksRejected += 1;
@@ -478,7 +478,7 @@ class P2PNode extends EventEmitter {
             return;
         }
 
-        if (block.index > this.chain.chain.length) {
+        if (block.index > this.chain.getHeight() + 1) {
             this.requestChain(peer);
         }
     }
@@ -592,7 +592,7 @@ class P2PNode extends EventEmitter {
     broadcastStatus() {
         this.broadcast({
             type: 'status',
-            height: this.chain.chain.length,
+            height: this.chain.getHeight(),
             work: this.chain.getChainWork().toString(),
             tip: this.chain.getLatestBlock().hash
         });

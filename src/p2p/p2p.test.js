@@ -405,6 +405,26 @@ describe('entrada de un nodo nuevo a una red podada', () => {
         expect(invitado.chain.getBalance(keys.address)).toBeCloseTo(saldo, 6);
     });
 
+    test('un nodo con cadena podada sigue los bloques nuevos del peer', async () => {
+        const anfitrion = await makeNode();
+        anfitrion.miner = '0x' + '77'.repeat(20);
+        for (let i = 0; i < 30; i++) anfitrion.mineOnce();
+        expect(anfitrion.chain.prune(20)).toBe(true);
+
+        const invitado = await makeNode();
+        invitado.connect('127.0.0.1', anfitrion.port);
+
+        expect(await waitFor(() => invitado.chain.getHeight() === anfitrion.chain.getHeight(), 6000)).toBe(true);
+
+        const antes = invitado.chain.getHeight();
+        anfitrion.mineOnce();
+        anfitrion.mineOnce();
+        anfitrion.mineOnce();
+
+        expect(await waitFor(() => invitado.chain.getHeight() === antes + 3, 4000)).toBe(true);
+        expect(invitado.chain.getLatestBlock().hash).toBe(anfitrion.chain.getLatestBlock().hash);
+    });
+
     test('no acepta un checkpoint si ya tiene historia propia', async () => {
         const anfitrion = await makeNode();
         anfitrion.miner = '0x' + '55'.repeat(20);
