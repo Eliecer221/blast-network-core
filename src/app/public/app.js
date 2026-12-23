@@ -278,14 +278,18 @@ function prepararRecibir() {
     setText('receive-rpc', window.location.origin);
     setText('receive-explorer', `${window.location.origin}/explorer`);
 
+    const acciones = document.getElementById('receive-actions');
+
     if (!state.account) {
         setText('receive-address', 'Conecta MetaMask para ver tu dirección.');
         caja.hidden = true;
+        acciones.hidden = true;
         return;
     }
 
     setText('receive-address', state.account);
     caja.hidden = false;
+    acciones.hidden = false;
     document.getElementById('receive-qr').src = `/api/qr/${state.account}`;
 }
 
