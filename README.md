@@ -290,14 +290,23 @@ El plan free no admite discos: el contenedor arranca vacío en cada deploy, rein
 o spin-down. Para no perder la cadena hay dos piezas:
 
 - `GET /internal/snapshot` publica el snapshot completo (cadena y dominios) en JSON.
-- `.github/workflows/chain-snapshot.yml` lo descarga cada 5 minutos y lo publica
-  en la rama `chain-state` del repositorio.
+- El propio nodo publica ese snapshot en la rama `chain-state` cada
+  `SNAPSHOT_PUBLISH_MINUTES` minutos (5 por defecto) con la API de Git de GitHub
+  (`src/rpc/snapshotPublisher.js`). Lo hace el nodo porque el cron de Actions no
+  llegó a ejecutarse nunca en este repositorio: el horario estaba configurado y
+  no se disparaba, así que cada despliegue restauraba una cadena vieja.
+  Necesita `SNAPSHOT_PUBLISH_TOKEN` (token con permiso de escritura de contenido)
+  en el entorno del servicio; sin él el nodo funciona igual, pero un reinicio
+  recupera el último snapshot publicado a mano.
+- `.github/workflows/chain-snapshot.yml` queda como disparo manual desde la
+  pestaña Actions para forzar una copia en el momento.
 - Al arrancar, si no existe `CHAIN_FILE`, el nodo restaura desde `SNAPSHOT_URL`
   (por defecto apunta al `chain.json` de esa rama); si no existe `DOMAINS_FILE`,
   restaura también los dominios registrados. Sin esto un dominio pagado se perdía
   en el siguiente deploy.
 
-Consecuencia: un reinicio recupera la cadena con hasta 5 minutos de retraso. Para
+Consecuencia: un reinicio recupera la cadena con hasta 5 minutos de retraso (y al
+apagar, el nodo intenta publicar una última copia). Para
 persistencia exacta hace falta un disco (plan Starter en Render) montado en `/data`.
 
 

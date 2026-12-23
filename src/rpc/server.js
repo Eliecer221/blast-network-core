@@ -10,6 +10,7 @@ const { Blockchain, Block, BLOCK_TIME, decodeRawTransaction, isValidAddress } = 
 const { readDomains, writeDomains } = require('./domainsState');
 const { DomainRegistry } = require('../domains/registry');
 const { reserveSystemDomains } = require('../domains/reserved');
+const { iniciarPublicador } = require('./snapshotPublisher');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -290,10 +291,16 @@ app.get('/metrics', (req, res) => {
     res.send(lines.join('\n') + '\n');
 });
 
-app.get('/internal/snapshot', (req, res) => {
+// Cadena + dominios: lo mismo que se sirve por HTTP y lo que se publica en la
+// rama chain-state para poder restaurar tras un reinicio.
+function buildSnapshot() {
     const snapshot = blockchain.snapshot();
     snapshot.domains = readDomains(DOMAINS_FILE);
-    res.type('application/json').send(JSON.stringify(snapshot));
+    return snapshot;
+}
+
+app.get('/internal/snapshot', (req, res) => {
+    res.type('application/json').send(JSON.stringify(buildSnapshot()));
 });
 
 app.get('/health', (req, res) => {
@@ -597,6 +604,21 @@ function reserveBootDomains() {
 await bootstrapChain();
 reserveBootDomains();
 
+// Copia de seguridad en la rama chain-state, hecha por el propio nodo. Sin token
+// el nodo funciona igual, solo que un reinicio recupera el último snapshot que
+// haya publicado alguien a mano.
+const publicadorSnapshot = iniciarPublicador({
+    intervaloMs: Number(process.env.SNAPSHOT_PUBLISH_MINUTES || 5) * 60 * 1000,
+    token: process.env.SNAPSHOT_PUBLISH_TOKEN,
+    repo: process.env.SNAPSHOT_REPO || 'Eliecer221/blast-network-core',
+    branch: process.env.SNAPSHOT_BRANCH || 'chain-state',
+    snapshot: buildSnapshot
+});
+
+if (!publicadorSnapshot) {
+    console.log('publicacion automatica del snapshot desactivada: falta SNAPSHOT_PUBLISH_TOKEN');
+}
+
 server.listen(PORT, () => {
     const info = blockchain.getTokenomics();
     console.log('\n========================================');
@@ -617,9 +639,19 @@ server.listen(PORT, () => {
 });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
-    process.on(signal, () => {
+    process.on(signal, async () => {
         if (autoMineTimer) clearInterval(autoMineTimer);
         saveChain();
+
+        // Render da unos segundos antes de matar el contenedor: se aprovecha para
+        // dejar la cadena publicada y no perder los últimos bloques.
+        if (publicadorSnapshot) {
+            await Promise.race([
+                publicadorSnapshot.publicar(),
+                new Promise((resolve) => setTimeout(resolve, 8000))
+            ]);
+        }
+
         server.close(() => process.exit(0));
     });
 }
