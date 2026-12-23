@@ -136,3 +136,16 @@ npm run wallet            # CLI de wallet
   IP y el registro real se arrastran entre suites.
 - Retirar reutiliza `enviarBlast()` (misma firma MetaMask que Enviar). La comisión
   del 1 % se cobra aparte: retirar 4 de 10 deja 5,96 disponibles.
+- La app funciona **sin billetera**: `#manual-form` acepta una dirección pegada
+  (`0x…`, 42 caracteres) y la guarda en `localStorage` como `blast:cuenta-manual`.
+  En ese modo `state.manual` es `true`: se consulta saldo, ganancias y movimientos,
+  pero `enviarBlast()` se corta antes de firmar con un aviso de solo lectura. La
+  cuenta pegada manda sobre la billetera al recargar; conectar la reemplaza.
+- `detectarBilletera()` prefiere Brave (`isBraveWallet`) sobre MetaMask y revisa
+  `window.ethereum.providers` cuando conviven varias. El botón muestra el nombre
+  elegido ("Brave Wallet conectada").
+- Cada pestaña tiene su hash (`#cartera`, `#actividad`, `#red`) y `pantallaDesdeHash()`
+  atiende el arranque y `hashchange` por igual. Los formularios llevan `novalidate`:
+  los mensajes de validación son los de la app, en español.
+- El limitador de peticiones va **solo** en `/api` y en el RPC (600/min por IP).
+  Nunca lo pongas global: tumbaba la propia web y sus ficheros.
