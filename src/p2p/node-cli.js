@@ -7,7 +7,7 @@ const { BLOCK_TIME, addressFromPrivateKey } = require('../blockchain');
 const { readFileSync, writeFileSync, renameSync, existsSync } = require('fs');
 
 function parseArgs(argv) {
-    const args = { seeds: [], port: DEFAULT_PORT, mine: false, data: null, miner: null, key: null, keepBlocks: 0, wsPort: 0 };
+    const args = { seeds: [], port: DEFAULT_PORT, mine: false, data: null, miner: null, key: null, keepBlocks: 0, wsPort: 0, interval: BLOCK_TIME };
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
         const next = () => argv[++i];
@@ -15,6 +15,7 @@ function parseArgs(argv) {
             case '--port': args.port = Number(next()); break;
             case '--seeds': args.seeds = String(next() || '').split(',').filter(Boolean); break;
             case '--mine': args.mine = true; break;
+            case '--interval': args.interval = Math.max(1, Number(next()) || BLOCK_TIME); break;
             case '--miner': args.miner = next(); break;
             case '--key': args.key = next(); break;
             case '--data': args.data = next(); break;
@@ -44,6 +45,7 @@ Nodo P2P de BLAST
   --port <n>        puerto de escucha (por defecto ${DEFAULT_PORT})
   --seeds <lista>   peers iniciales separados por coma: host:puerto,host:puerto
   --mine            minar en bucle cada ${BLOCK_TIME} s
+  --interval <n>    segundos entre bloques de este minero (por defecto ${BLOCK_TIME})
   --key <hex>       clave privada del minero (se deriva la dirección)
   --miner <addr>    dirección del minero (alternativa a --key)
   --data <archivo>  persistir la cadena en disco (snapshot)
@@ -130,7 +132,7 @@ async function main() {
         }
         node.miner = miner;
         console.log(`minando para ${miner}`);
-        node.startMining(miner, BLOCK_TIME * 1000);
+        node.startMining(miner, args.interval * 1000);
     }
 
     const persist = () => saveChain(node, args.data, args.keepBlocks);
