@@ -100,3 +100,27 @@ describe('Explorador', () => {
         expect(status).toBe(404);
     });
 });
+
+describe('Explorador sin PUBLIC_URL', () => {
+    test('muestra el host de la petición como RPC', async () => {
+        const app = express();
+        app.use('/explorer', createExplorer(new Blockchain(), { chainId: 8888 }));
+        const servidor = app.listen(0, '127.0.0.1');
+
+        try {
+            await new Promise((resolve) => servidor.once('listening', resolve));
+            const host = `127.0.0.1:${servidor.address().port}`;
+            const html = await new Promise((resolve, reject) => {
+                http.get(`http://${host}/explorer`, (response) => {
+                    let data = '';
+                    response.on('data', chunk => { data += chunk; });
+                    response.on('end', () => resolve(data));
+                }).on('error', reject);
+            });
+
+            expect(html).toContain(`<dd>https://${host}</dd>`);
+        } finally {
+            servidor.close();
+        }
+    });
+});

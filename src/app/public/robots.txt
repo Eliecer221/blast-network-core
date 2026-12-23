@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+
+Disallow: /api/
+Disallow: /health
+Disallow: /metrics
+
+Sitemap: https://blast-network.vip/sitemap.xml

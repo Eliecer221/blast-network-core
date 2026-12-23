@@ -354,3 +354,57 @@ describe('botón de minado', () => {
         }
     });
 });
+
+describe('indexación y rastreadores', () => {
+    function pedir(path, headers) {
+        return new Promise((resolve, reject) => {
+            http.get(`${baseUrl}${path}`, { headers }, (response) => {
+                let data = '';
+                response.on('data', chunk => { data += chunk; });
+                response.on('end', () => resolve({
+                    status: response.statusCode,
+                    tipo: response.headers['content-type'] || '',
+                    body: data
+                }));
+            }).on('error', reject);
+        });
+    }
+
+    test('un rastreador que pide */* recibe el HTML con sus og:', async () => {
+        const { status, tipo, body } = await pedir('/', {
+            Accept: '*/*',
+            'User-Agent': 'Twitterbot/1.0'
+        });
+
+        expect(status).toBe(200);
+        expect(tipo).toContain('text/html');
+        expect(body).toContain('<meta property="og:image"');
+        expect(body).toContain('blast-network.vip/og-image.png');
+    });
+
+    test('quien pide JSON de forma explícita recibe la ficha', async () => {
+        const { tipo, body } = await pedir('/', { Accept: 'application/json' });
+        const ficha = JSON.parse(body);
+
+        expect(tipo).toContain('application/json');
+        expect(ficha.chainId).toBe(CHAIN_ID);
+        expect(ficha.name).toBe('BLAST Network');
+    });
+
+    test('robots.txt anuncia el sitemap', async () => {
+        const { status, body } = await pedir('/robots.txt', { Accept: '*/*' });
+
+        expect(status).toBe(200);
+        expect(body).toContain('Sitemap: https://blast-network.vip/sitemap.xml');
+        expect(body).toContain('Disallow: /api/');
+    });
+
+    test('sitemap.xml lista las páginas públicas', async () => {
+        const { status, tipo, body } = await pedir('/sitemap.xml', { Accept: '*/*' });
+
+        expect(status).toBe(200);
+        expect(tipo).toContain('xml');
+        expect(body).toContain('<loc>https://blast-network.vip/</loc>');
+        expect(body).toContain('https://blast-network.vip/explorer</loc>');
+    });
+});

@@ -273,8 +273,12 @@ function paginaConVersion() {
 }
 
 app.get('/', (req, res) => {
-    // El navegador recibe la app; una herramienta que pide JSON recibe la ficha.
-    if ((req.get('accept') || '').includes('text/html')) {
+    // La web por defecto: navegadores y rastreadores (Accept: */*) reciben el
+    // HTML con sus og:. Solo quien pide JSON de forma explícita recibe la ficha.
+    const acepta = req.get('accept') || '';
+    const quiereJson = acepta.includes('application/json') && !acepta.includes('text/html');
+
+    if (!quiereJson) {
         return res.type('html').send(paginaConVersion());
     }
 

@@ -115,7 +115,7 @@ function createExplorer(blockchain, config = {}) {
                 <dt>Altura</dt><dd>${height}</dd>
                 <dt>Suministro</dt><dd>${escape(amount(blockchain.getTotalSupply ? blockchain.getTotalSupply() : 0))} BLAST</dd>
                 <dt>Chain ID</dt><dd>${chainId}</dd>
-                <dt>RPC</dt><dd>${escape(config.publicUrl || '')}</dd>
+                <dt>RPC</dt><dd>${escape(config.publicUrl || `https://${req.get('host') || ''}`)}</dd>
               </dl>
             </div>
             <div class="card">
