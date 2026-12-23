@@ -395,9 +395,9 @@ class P2PNode extends EventEmitter {
 
         const respuesta = { type: 'chain', blocks };
 
-        // Si se entrega desde el principio de una cadena podada, el receptor no
-        // puede recalcular el estado: viaja con el bloque base.
-        if (desde === 0 && this.chain.baseHeight > 0) {
+        // Solo cuando el otro arranca de cero hace falta el estado: si ya tiene
+        // cadena, pide desde su propia base y el estado le sobra.
+        if (Number(message.from) === 0 && this.chain.baseHeight > 0) {
             const snap = this.chain.snapshot();
             respuesta.state = snap.state;
             respuesta.baseHeight = snap.baseHeight;
@@ -440,7 +440,10 @@ class P2PNode extends EventEmitter {
         peer.chainSnapshot = null;
 
         if (!this.chain.replaceChain(blocks, snapshot)) {
-            return this.ban(peer, 'cadena inválida');
+            // Una cadena que no mejora la nuestra no es un ataque: se ignora.
+            // Se expulsa solo a quien manda algo que no cuadra por dentro.
+            if (!this.chain.isChainConsistent(blocks)) return this.ban(peer, 'cadena inválida');
+            return;
         }
 
         this.syncing = false;

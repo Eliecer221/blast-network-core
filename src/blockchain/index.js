@@ -554,6 +554,34 @@ class Blockchain {
         return { valid: true };
     }
 
+    // Comprueba una cadena de principio a fin: enlace, PoW, firmas y calendario
+    // de emisión. No decide si conviene adoptarla, solo si es coherente.
+    // Sin la ventana anterior al primer bloque el retarget no es verificable,
+    // así que esos primeros bloques se aceptan con su propia dificultad.
+    isChainConsistent(blocks) {
+        if (!Array.isArray(blocks) || blocks.length < 2) return false;
+
+        let recibidos;
+        try {
+            recibidos = blocks.map(block => block instanceof Block ? block : Block.fromJSON(block));
+        } catch (error) {
+            return false;
+        }
+
+        const scratch = new Blockchain(this.options);
+        scratch.chain = [recibidos[0]];
+        scratch.baseHeight = recibidos[0].index;
+
+        for (let i = 1; i < recibidos.length; i++) {
+            if (i <= RETARGET_WINDOW) scratch.difficulty = recibidos[i].difficulty;
+            const check = scratch.validateBlock(recibidos[i], scratch.getLatestBlock());
+            if (!check.valid) return false;
+            scratch.applyBlock(recibidos[i]);
+        }
+
+        return true;
+    }
+
     // Acepta una cadena recibida solo si tiene más trabajo acumulado y es
     // válida de principio a fin. El estado se recalcula, no se confía en él.
     //
@@ -577,21 +605,7 @@ class Blockchain {
         }
 
         if (cumulativeWork(recibidos) <= cumulativeWork(this.chain)) return false;
-
-        const scratch = new Blockchain(this.options);
-        scratch.chain = [recibidos[0]];
-        scratch.baseHeight = recibidos[0].index;
-
-        // Sin la ventana anterior al checkpoint no se puede recalcular el
-        // retarget: esos primeros bloques se aceptan con su propia dificultad.
-        const sinVentana = RETARGET_WINDOW;
-
-        for (let i = 1; i < recibidos.length; i++) {
-            if (i <= sinVentana) scratch.difficulty = recibidos[i].difficulty;
-            const check = scratch.validateBlock(recibidos[i], scratch.getLatestBlock());
-            if (!check.valid) return false;
-            scratch.applyBlock(recibidos[i]);
-        }
+        if (!this.isChainConsistent(recibidos)) return false;
 
         if (!desdeGenesis) {
             const cargado = this.restore({
