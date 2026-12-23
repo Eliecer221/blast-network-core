@@ -260,6 +260,13 @@ describe('app servida', () => {
         expect(html).toContain('Activa o pausa el minado');
     });
 
+    test('la pestaña de minado trae los gráficos', async () => {
+        const html = await pagina();
+        expect(html).toContain('view-minado');
+        expect(html).toContain('chart-minado');
+        expect(html).toContain('Movimiento de acuñación');
+    });
+
     test('la cartera trae el manual rápido y el modo consulta', async () => {
         const html = await pagina();
         expect(html).toContain('id="manual-rapido"');

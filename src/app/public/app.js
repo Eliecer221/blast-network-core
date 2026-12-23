@@ -99,7 +99,7 @@ function showView(name) {
         }
     });
 
-    const titles = { resumen: 'Resumen', wallet: 'Cartera', actividad: 'Actividad', red: 'Red' };
+    const titles = { resumen: 'Resumen', wallet: 'Cartera', minado: 'Minado', actividad: 'Actividad', red: 'Red' };
     setText('topbar-subtitle', `${titles[name]} · ID ${CHAIN_ID}`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -129,7 +129,7 @@ function abrirPantalla(nombre) {
 // El atrás del móvil, un enlace con #pantalla o una URL editada a mano.
 function pantallaDesdeHash() {
     const nombre = window.location.hash.replace('#', '');
-    const pestanas = { inicio: 'resumen', resumen: 'resumen', cartera: 'wallet', wallet: 'wallet', actividad: 'actividad', red: 'red' };
+    const pestanas = { inicio: 'resumen', resumen: 'resumen', cartera: 'wallet', wallet: 'wallet', minado: 'minado', mineria: 'minado', actividad: 'actividad', red: 'red' };
 
     if (nombre === 'manual' || nombre === 'ayuda') {
         showView('wallet');
@@ -197,6 +197,113 @@ function renderMinado(info) {
 
     setText('mining-miner', info.minero || '—');
     setText('net-mining', activo ? 'Activo' : 'En pausa');
+}
+
+function horaCorta(ms) {
+    return new Date(Number(ms)).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+}
+
+// Las barras se redibujan cada refresco y la animación CSS las hace crecer otra
+// vez: así el gráfico se ve latir aunque el valor no cambie.
+function graficoBarras(destinoId, tramos, { clase = 'fill-light-primary', alto = 88, etiqueta = 'BLAST' } = {}) {
+    const nodo = document.getElementById(destinoId);
+    if (!nodo) return;
+
+    const valores = tramos.map(tramo => Number(tramo.valor) || 0);
+    const n = Math.max(1, valores.length);
+    const ancho = 300;
+    const hueco = n > 45 ? 1 : 2;
+    const anchoBarra = Math.max(1.2, (ancho - hueco * (n - 1)) / n);
+    const max = Math.max(1, ...valores);
+    const base = alto;
+
+    const barras = valores.map((valor, i) => {
+        const proporcion = valor > 0 ? valor / max : 0;
+        const altura = valor > 0 ? Math.max(3, proporcion * (alto - 6)) : 1.5;
+        const x = i * (anchoBarra + hueco);
+        const y = base - altura;
+        const opacidad = valor > 0 ? 1 : 0.3;
+        const detalle = tramos[i] ? `${horaCorta(tramos[i].desde)} · ${formatBlast(valor)} ${etiqueta}` : '';
+
+        return `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${anchoBarra.toFixed(2)}" height="${altura.toFixed(2)}" rx="1.5"`
+            + ` class="${clase}" fill-opacity="${opacidad}"`
+            + ` style="transform-box: fill-box; transform-origin: bottom; animation: blast-barra 480ms cubic-bezier(0.2,0,0,1) both; animation-delay:${(i * 8)}ms">`
+            + `<title>${detalle}</title></rect>`;
+    }).join('');
+
+    nodo.innerHTML = `
+        <svg viewBox="0 0 ${ancho} ${alto}" class="w-full" style="height:${alto}px" role="img" aria-label="Gráfico de minado">
+            ${[0.5, 0.25].map(fraccion => `<line x1="0" y1="${(base * (1 - fraccion)).toFixed(1)}" x2="${ancho}" y2="${(base * (1 - fraccion)).toFixed(1)}" class="text-light-outline-variant" stroke="currentColor" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="3 4"/>`).join('')}
+            <line x1="0" y1="${base - 0.5}" x2="${ancho}" y2="${base - 0.5}" class="text-light-outline-variant" stroke="currentColor" stroke-opacity="0.6" stroke-width="1"/>
+            ${barras}
+        </svg>`;
+}
+
+function renderSerieMinado(datos) {
+    if (!datos || !datos.serie) return;
+
+    const { serie, red, ventana, cuenta } = datos;
+    const valores = serie.map(tramo => ({ desde: tramo.desde, valor: tramo.acunado }));
+    const ritmo = serie.map(tramo => ({ desde: tramo.desde, valor: tramo.bloques }));
+    const maximo = Math.max(0, ...serie.map(tramo => tramo.acunado));
+
+    setText('mina-emitido', `${formatBlast(red.emitido)} BLAST`);
+    setText('mina-ventana-etiqueta', `Últimos ${Math.round(serie.length * datos.bucketSeconds / 60)} min`);
+    setText('mina-ventana', `+${formatBlast(ventana.acunado)} BLAST`);
+    setText('mina-ritmo', `${ventana.bloquesPorMinuto.toFixed(1)} bloq/min`);
+    setText('mina-grafico-detalle', `BLAST por tramo de ${datos.bucketSeconds} s · ${ventana.bloques} bloques en la ventana`);
+    setText('mina-grafico-max', `máx ${formatBlast(maximo)}`);
+    setText('mina-eje-desde', serie.length ? horaCorta(serie[0].desde) : '—');
+    setText('mina-eje-hasta', 'ahora');
+    setText('mina-bloques-ventana', `${ventana.bloques} bloques`);
+    setText('mina-bloque-cada', String(red.bloqueCada));
+
+    setText('mina-ficha-reward', `${formatBlast(red.reward)} BLAST`);
+    setText('mina-ficha-altura', `#${red.altura.toLocaleString('es-ES')}`);
+    setText('mina-ficha-quemado', `${formatBlast(red.quemado)} BLAST`);
+    setText('mina-ficha-suministro', `${formatBlast(red.suministro)} BLAST`);
+    setText('mina-ficha-historial',
+        red.desdeBloque === null
+            ? 'sin bloques en la ventana'
+            : `#${red.desdeBloque.toLocaleString('es-ES')}–#${red.hastaBloque.toLocaleString('es-ES')} de ${red.bloquesRetenidos.toLocaleString('es-ES')}`);
+    setText('mina-ficha-minero', red.minero ? short(red.minero, 4) : '—');
+
+    graficoBarras('chart-minado', valores, { clase: 'fill-light-primary', alto: 120 });
+    graficoBarras('chart-ritmo', ritmo, { clase: 'fill-light-primary-container', alto: 56, etiqueta: 'bloques' });
+
+    const vacio = document.getElementById('mina-cuenta-vacio');
+    const bloqueCuenta = document.getElementById('mina-cuenta-datos');
+
+    if (!cuenta) {
+        setText('mina-cuenta-total', '—');
+        if (vacio) vacio.hidden = false;
+        if (bloqueCuenta) bloqueCuenta.hidden = true;
+        return;
+    }
+
+    const suyos = cuenta.serie.map(tramo => ({ desde: tramo.desde, valor: tramo.acunado }));
+    const bloquesSuyos = cuenta.serie.reduce((total, tramo) => total + tramo.bloques, 0);
+    const parte = red.emitido > 0 ? (cuenta.minado / red.emitido) * 100 : 0;
+
+    setText('mina-cuenta-total', `${formatBlast(cuenta.minado)} BLAST minados`);
+    setText('mina-cuenta-minado', `${formatBlast(cuenta.minado)} BLAST`);
+    setText('mina-cuenta-parte', `${parte.toFixed(2)} %`);
+    setText('mina-cuenta-bloques', bloquesSuyos.toLocaleString('es-ES'));
+    setText('mina-cuenta-dir', short(cuenta.address, 4));
+
+    if (vacio) vacio.hidden = true;
+    if (bloqueCuenta) bloqueCuenta.hidden = false;
+
+    graficoBarras('chart-cuenta', suyos, { clase: 'fill-light-secondary-container', alto: 56 });
+}
+
+async function refreshSerieMinado() {
+    const consulta = state.account ? `?address=${encodeURIComponent(state.account)}` : '';
+    try {
+        renderSerieMinado(await api(`/api/mining/series?bucket=7&buckets=40${consulta ? '&' + consulta.slice(1) : ''}`));
+    } catch (error) {
+        setText('mina-emitido', '—');
+    }
 }
 
 async function refreshMinado() {
@@ -276,6 +383,7 @@ async function refresh() {
         renderStatus(status);
         renderBlocks(blocks);
         await refreshMinado();
+        await refreshSerieMinado();
         if (state.account) await refreshAccount();
     } catch (error) {
         setBadge(false);

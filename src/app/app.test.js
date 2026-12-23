@@ -248,3 +248,86 @@ describe('control de minado en la app', () => {
         }
     });
 });
+
+describe('serie de minado', () => {
+    const { generateKeyPair } = require('../blockchain');
+
+    async function conCadena(bloques, minero) {
+        const cadena = new Blockchain();
+        for (let i = 0; i < bloques; i++) cadena.minePendingTransactions(minero);
+
+        const app = express();
+        app.use('/api', createAppApi({ blockchain: cadena }));
+        const servidor = await new Promise((resolve) => {
+            const s = app.listen(0, '127.0.0.1', () => resolve(s));
+        });
+        const url = `http://127.0.0.1:${servidor.address().port}`;
+
+        return {
+            cadena,
+            pedir: (ruta) => new Promise((resolve, reject) => {
+                http.get(`${url}${ruta}`, { headers: { Accept: 'application/json' } }, (response) => {
+                    let data = '';
+                    response.on('data', chunk => { data += chunk; });
+                    response.on('end', () => resolve({ status: response.statusCode, body: JSON.parse(data) }));
+                }).on('error', reject);
+            }),
+            cerrar: () => new Promise(r => servidor.close(r))
+        };
+    }
+
+    test('devuelve un tramo por bucket, con huecos a cero', async () => {
+        const minero = generateKeyPair().address;
+        const { pedir, cerrar } = await conCadena(3, minero);
+
+        try {
+            const { status, body } = await pedir('/api/mining/series?bucket=10&buckets=6');
+            expect(status).toBe(200);
+            expect(body.serie).toHaveLength(6);
+            expect(body.bucketSeconds).toBe(10);
+            expect(body.ventana.bloques).toBe(3);
+            expect(body.ventana.acunado).toBeCloseTo(36, 6);
+            expect(body.red.altura).toBe(3);
+            expect(body.cuenta).toBeNull();
+        } finally {
+            await cerrar();
+        }
+    });
+
+    test('con una dirección añade lo que ha minado esa cuenta', async () => {
+        const minero = generateKeyPair().address;
+        const otro = generateKeyPair().address;
+        const { pedir, cerrar } = await conCadena(4, minero);
+
+        try {
+            const { body } = await pedir(`/api/mining/series?bucket=10&buckets=6&address=${minero}`);
+            expect(body.cuenta.address).toBe(minero.toLowerCase());
+            expect(body.cuenta.minado).toBeCloseTo(48, 6);
+            expect(body.cuenta.serie.reduce((total, tramo) => total + tramo.acunado, 0)).toBeCloseTo(48, 6);
+
+            const ajeno = await pedir(`/api/mining/series?bucket=10&buckets=6&address=${otro}`);
+            expect(ajeno.body.cuenta.minado).toBe(0);
+        } finally {
+            await cerrar();
+        }
+    });
+
+    test('ajusta los límites pedidos y rechaza direcciones raras', async () => {
+        const minero = generateKeyPair().address;
+        const { pedir, cerrar } = await conCadena(2, minero);
+
+        try {
+            const corto = await pedir('/api/mining/series?bucket=1&buckets=1');
+            expect(corto.body.bucketSeconds).toBe(5);
+            expect(corto.body.serie).toHaveLength(5);
+
+            const largo = await pedir('/api/mining/series?buckets=999');
+            expect(largo.body.serie).toHaveLength(120);
+
+            const malo = await pedir('/api/mining/series?address=0x1234');
+            expect(malo.status).toBe(400);
+        } finally {
+            await cerrar();
+        }
+    });
+});

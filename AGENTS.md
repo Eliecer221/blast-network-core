@@ -163,3 +163,15 @@ npm run wallet            # CLI de wallet
   verde con `blast_mining_activo`, altura, hace cuánto fue el último bloque y el
   destino del reward. El botón se pinta deshabilitado si la billetera conectada
   no es la del minero.
+- La pestaña Minado (`#minado`) dibuja el acuñado con SVG hecho a mano en
+  `app.js` (`graficoBarras`): sin librerías de gráficos, sin canvas y sin CDN
+  extra. Cada refresco reemplaza las barras y la animación `blast-barra` las
+  hace crecer, así el gráfico se mueve aunque los datos no cambien.
+- La serie sale de `GET /api/mining/series?bucket=&buckets=&address=`. Agrupa la
+  cadena que el nodo conserva (`KEEP_BLOCKS`), rellena los huecos con ceros (los
+  parones se ven) y admite tramos de 5 s a 3600 s y 5–120 puntos. La app pide
+  `bucket=7&buckets=40`: con bloques cada 5 s las barras alternan 1 y 2 bloques y
+  el gráfico no sale plano. Con tramos de 10 s sale todo igual y parece muerto.
+- El HTML de `/` se sirve con la fecha de `app.js` en el `src`
+  (`paginaConVersion`). Sin eso, tras un despliegue la pestaña abierta sigue
+  ejecutando el JS viejo y la pantalla nueva no aparece.

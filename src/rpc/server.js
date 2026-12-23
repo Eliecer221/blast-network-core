@@ -255,10 +255,27 @@ app.use((req, res, next) => {
     next();
 });
 
+// La app pide `/app.js` sin versión: se le añade la fecha del fichero para que
+// una pestaña abierta desde hace días no siga ejecutando el JS viejo tras un
+// despliegue. El HTML se lee una vez por versión del script.
+const RUTA_PUBLICA = path.join(__dirname, '../app/public');
+let paginaCache = { firma: null, html: null };
+
+function paginaConVersion() {
+    const firma = fs.statSync(path.join(RUTA_PUBLICA, 'app.js')).mtimeMs;
+    if (paginaCache.firma === firma) return paginaCache.html;
+
+    const html = fs.readFileSync(path.join(RUTA_PUBLICA, 'index.html'), 'utf8')
+        .replace('src="/app.js"', `src="/app.js?v=${Math.round(firma)}"`);
+
+    paginaCache = { firma, html };
+    return html;
+}
+
 app.get('/', (req, res) => {
     // El navegador recibe la app; una herramienta que pide JSON recibe la ficha.
     if ((req.get('accept') || '').includes('text/html')) {
-        return res.sendFile(path.join(__dirname, '../app/public/index.html'));
+        return res.type('html').send(paginaConVersion());
     }
 
     res.json({

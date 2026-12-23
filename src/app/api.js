@@ -410,6 +410,113 @@ function createAppApi({ blockchain, mining }) {
         });
     });
 
+    // Serie de acuñación para la pantalla de minado. Se agrupa la cadena que el
+    // nodo conserva en tramos y los huecos se rellenan con ceros: así la gráfica
+    // enseña también los parones del minero.
+    function serieMinado({ bucketSeconds, limite, direccion }) {
+        const bucketMs = bucketSeconds * 1000;
+        const cadena = blockchain.chain;
+        const ultimo = cadena[cadena.length - 1];
+        const ultimoTramo = Math.floor((ultimo ? ultimo.timestamp : Date.now()) / bucketMs);
+        const primeroTramo = ultimoTramo - limite + 1;
+
+        const tramos = new Map();
+        const tramosCuenta = new Map();
+        let desdeBloque = null;
+        let hastaBloque = null;
+
+        for (let i = cadena.length - 1; i >= 1; i--) {
+            const bloque = cadena[i];
+            if (!bloque || !Number.isFinite(Number(bloque.timestamp))) continue;
+
+            const indice = Math.floor(Number(bloque.timestamp) / bucketMs);
+            if (indice < primeroTramo) break;
+            if (indice > ultimoTramo) continue;
+
+            hastaBloque = hastaBloque ?? bloque.index;
+            desdeBloque = bloque.index;
+
+            const acunado = (bloque.transactions || [])
+                .filter(tx => tx.isReward)
+                .reduce((total, tx) => total + (Number(tx.amount) || 0), 0);
+
+            const tramo = tramos.get(indice) || { bloques: 0, acunado: 0 };
+            tramo.bloques += 1;
+            tramo.acunado += acunado;
+            tramos.set(indice, tramo);
+
+            if (direccion && String(bloque.miner || '').toLowerCase() === direccion) {
+                const propio = tramosCuenta.get(indice) || { bloques: 0, acunado: 0 };
+                propio.bloques += 1;
+                propio.acunado += acunado;
+                tramosCuenta.set(indice, propio);
+            }
+        }
+
+        const rellenar = (mapa) => {
+            const serie = [];
+            for (let indice = primeroTramo; indice <= ultimoTramo; indice++) {
+                const tramo = mapa.get(indice) || { bloques: 0, acunado: 0 };
+                serie.push({ desde: indice * bucketMs, bloques: tramo.bloques, acunado: Number(tramo.acunado.toFixed(6)) });
+            }
+            return serie;
+        };
+
+        const serie = rellenar(tramos);
+        const suma = serie.reduce((total, tramo) => ({
+            bloques: total.bloques + tramo.bloques,
+            acunado: total.acunado + tramo.acunado
+        }), { bloques: 0, acunado: 0 });
+
+        const respuesta = {
+            bucketSeconds,
+            desde: primeroTramo * bucketMs,
+            hasta: ultimoTramo * bucketMs,
+            serie,
+            ventana: {
+                bloques: suma.bloques,
+                acunado: Number(suma.acunado.toFixed(6)),
+                bloquesPorMinuto: Number((suma.bloques / (bucketSeconds * limite / 60)).toFixed(2))
+            },
+            red: {
+                altura: blockchain.getHeight(),
+                emitido: blockchain.getTotalEmitted(),
+                quemado: blockchain.getTotalBurned(),
+                suministro: blockchain.getTotalSupply(),
+                reward: blockchain.getTokenomics().nextBlockReward,
+                bloqueCada: blockchain.getTokenomics().blockTime,
+                bloquesRetenidos: cadena.length,
+                desdeBloque,
+                hastaBloque,
+                minero: mining ? mining.estado().minero : null
+            },
+            cuenta: direccion
+                ? {
+                    address: direccion,
+                    minado: blockchain.getEarnings(direccion).mined,
+                    serie: rellenar(tramosCuenta)
+                }
+                : null
+        };
+
+        return respuesta;
+    }
+
+    router.get('/mining/series', (req, res) => {
+        const pedido = Number(req.query.bucket);
+        const bucketSeconds = Number.isFinite(pedido) ? Math.min(3600, Math.max(5, Math.round(pedido))) : 60;
+
+        const pedidas = Number(req.query.buckets);
+        const limite = Number.isFinite(pedidas) ? Math.min(120, Math.max(5, Math.round(pedidas))) : 30;
+
+        const direccion = String(req.query.address || '').toLowerCase();
+        if (direccion && !isValidAddress(direccion)) {
+            return domainError(res, 400, 'Dirección no válida');
+        }
+
+        res.json(serieMinado({ bucketSeconds, limite, direccion: direccion || null }));
+    });
+
     // El minero del nodo lo enciende y lo apaga la app. Sin `mining` (tests de
     // la API que no levantan el nodo) se responde 503 en vez de romper.
     const limitarMinado = rateLimit({
