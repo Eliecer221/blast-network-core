@@ -204,6 +204,12 @@ npm run wallet            # CLI de wallet
 
 ## Modo retiro (`/retirar`)
 
+La wallet se pone en la red 8888 al conectar: `wallet_switchEthereumChain` y, si la
+billetera responde 4902 (cadena desconocida), `wallet_addEthereumChain` con los datos
+de `datosRed()`. La app hace lo mismo con los botones "Cambiar a BLAST Network" y
+"Añadir la red a mi billetera" de la pestaña Red; sin ese paso la firma se iría a
+otra cadena.
+
 Página aparte, sin tocar la app, para mover BLAST a otra billetera:
 
 - `src/app/public/retirar.html`: HTML+JS autocontenido (sin Tailwind, sin build).
