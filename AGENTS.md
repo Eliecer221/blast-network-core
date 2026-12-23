@@ -107,3 +107,9 @@ npm run wallet            # CLI de wallet
 - `adjustDifficulty()` solo actúa cada 10 bloques; si se ajusta bloque a bloque
   en tests, la dificultad se dispara y el minado se cuelga.
 - El explorador necesita `ejs` (está en `dependencies`).
+- El cron de GitHub Actions no se ejecuta en este repositorio (0 ejecuciones
+  programadas en 6 días con `*/15` y `*/5`). No confiar en `schedule` para nada
+  crítico: el snapshot lo publica el nodo (`src/rpc/snapshotPublisher.js`) cada
+  `SNAPSHOT_PUBLISH_MINUTES` con la API de Git, y también al recibir SIGTERM.
+- Las direcciones se guardan en minúsculas (`clave()` en `src/blockchain/index.js`).
+  MetaMask manda checksum: sin normalizar, el mismo saldo aparece como dos cuentas.
