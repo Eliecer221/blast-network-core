@@ -1,10 +1,13 @@
+const http = require('http');
+const { WebSocketServer } = require('ws');
+
 const { P2PNode } = require('./node');
 const { DEFAULT_PORT } = require('./node');
 const { BLOCK_TIME, addressFromPrivateKey } = require('../blockchain');
 const { readFileSync, writeFileSync, renameSync, existsSync } = require('fs');
 
 function parseArgs(argv) {
-    const args = { seeds: [], port: DEFAULT_PORT, mine: false, data: null, miner: null, key: null, keepBlocks: 0 };
+    const args = { seeds: [], port: DEFAULT_PORT, mine: false, data: null, miner: null, key: null, keepBlocks: 0, wsPort: 0 };
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
         const next = () => argv[++i];
@@ -16,6 +19,7 @@ function parseArgs(argv) {
             case '--key': args.key = next(); break;
             case '--data': args.data = next(); break;
             case '--keep-blocks': args.keepBlocks = Number(next()) || 0; break;
+            case '--ws-port': args.wsPort = Number(next()) || 0; break;
             case '--help':
             case '-h':
                 printHelp();
@@ -44,6 +48,7 @@ Nodo P2P de BLAST
   --miner <addr>    dirección del minero (alternativa a --key)
   --data <archivo>  persistir la cadena en disco (snapshot)
   --keep-blocks <n> podar y conservar solo los últimos n bloques
+  --ws-port <n>     aceptar peers por WebSocket en /p2p (para hostings tras proxy)
   -h, --help        esta ayuda
 `);
 }
@@ -88,11 +93,32 @@ async function main() {
 
     await node.listen(args.port);
 
-    for (const seed of args.seeds) {
-        const [host, port] = seed.split(':');
-        if (!host || !port) continue;
-        node.connect(host, Number(port));
+    if (args.wsPort) {
+        const servidor = http.createServer((req, res) => {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ node: node.identity.nodeId, peers: node.peers.size, height: node.chain.getHeight() }));
+        });
+        const wss = new WebSocketServer({ server: servidor });
+
+        wss.on('connection', (ws, req) => {
+            if (String((req && req.url) || '').split('?')[0] !== '/p2p') {
+                ws.close();
+                return;
+            }
+            node.attachWebSocket(ws, {
+                remoteAddress: req.socket && req.socket.remoteAddress,
+                remotePort: req.socket && req.socket.remotePort
+            });
+        });
+
+        await new Promise((listo, fallo) => {
+            servidor.once('error', fallo);
+            servidor.listen(args.wsPort, () => listo());
+        });
+        console.log(`peers por WebSocket en :${args.wsPort}/p2p`);
     }
+
+    if (args.seeds.length) node.seed(args.seeds);
 
     let miner = args.miner || null;
     if (!miner && args.key) miner = addressFromPrivateKey(args.key);

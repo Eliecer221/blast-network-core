@@ -17,6 +17,7 @@ const path = require('path');
 const { createAppApi } = require('../app/api');
 const { createExplorer } = require('../app/explorer');
 const { createMining } = require('./mining');
+const { P2PNode } = require('../p2p/node');
 
 const app = express();
 const server = http.createServer(app);
@@ -47,11 +48,37 @@ if (!MINER_ADDRESS) {
     console.warn(`sin MINER_ADDRESS: el reward de este arranque va a ${minerAddress} y se pierde al reiniciar`);
 }
 
+// La cadena es la misma para RPC y P2P: lo que llega de un peer se valida y se
+// guarda aquí, y lo que se mina aquí se anuncia a los peers. La entrada va por
+// WebSocket (/p2p) porque el hosting solo publica el 443.
+const p2p = process.env.P2P_DISABLED === '1' ? null : new P2PNode({
+    chain: blockchain,
+    log: (mensaje) => console.log(`[p2p] ${mensaje}`)
+});
+
+if (p2p) {
+    p2p.on('block', () => saveChain());
+    p2p.on('chain:synced', () => saveChain());
+
+    const semillas = String(process.env.P2P_SEEDS || '')
+        .split(',')
+        .map(semilla => semilla.trim())
+        .filter(Boolean);
+
+    if (semillas.length) {
+        console.log(`[p2p] semillas: ${semillas.join(', ')}`);
+        p2p.seed(semillas, Number(process.env.P2P_SEED_INTERVAL_MS) || 30000);
+    }
+}
+
 const mining = createMining({
     blockchain,
     miner: minerAddress,
     blockTime: BLOCK_TIME,
-    onBlock: () => saveChain(),
+    onBlock: (block) => {
+        saveChain();
+        if (p2p) p2p.announceBlock(block);
+    },
     activo: AUTO_MINE
 });
 
@@ -310,7 +337,11 @@ app.get('/pagar', (req, res) => {
 // Formato Prometheus: lo que necesita cualquier panel o alerta.
 // App unificada: se sirve desde el mismo nodo, así MetaMask y la interfaz
 // comparten origen y no hace falta configurar CORS ni un segundo servicio.
-app.use('/api', limiterApi, createAppApi({ blockchain, mining }));
+app.use('/api', limiterApi, createAppApi({
+    blockchain,
+    mining,
+    peers: () => (p2p ? p2p.peers.size : 0)
+}));
 app.use('/explorer', createExplorer(blockchain, {
     chainId: CHAIN_ID,
     publicUrl: PUBLIC_URL,
@@ -371,12 +402,29 @@ app.get('/internal/snapshot', (req, res) => {
     res.type('application/json').send(JSON.stringify(buildSnapshot()));
 });
 
+// Cómo entrar a este nodo. Sirve para armar la semilla de otro nodo sin
+// adivinar la URL ni el identificador.
+app.get('/api/p2p', (req, res) => {
+    const base = (PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+
+    res.json({
+        activo: Boolean(p2p),
+        nodeId: p2p ? p2p.identity.nodeId : null,
+        ws: p2p ? `${base.replace(/^http/, 'ws')}/p2p` : null,
+        peers: p2p ? p2p.peers.size : 0,
+        height: blockchain.getHeight(),
+        protocolo: 1,
+        semillas: String(process.env.P2P_SEEDS || '')
+    });
+});
+
 app.get('/health', (req, res) => {
     res.json({
         status: 'ok',
         blockNumber: blockchain.getHeight(),
         supply: blockchain.getTotalSupply(),
-        peers: 0,
+        peers: p2p ? p2p.peers.size : 0,
+        mempool: blockchain.pendingTransactions.length,
         uptime: Math.floor(process.uptime()),
         storage: describeStorage(CHAIN_FILE, { restoredBlocks, lastSaveAt, domains: readDomains(DOMAINS_FILE).length }),
         snapshot: publicadorSnapshot ? publicadorSnapshot.estado() : { activa: false }
@@ -466,6 +514,7 @@ const rpcMethods = {
                 .update(JSON.stringify(txData))
                 .digest('hex');
             blockchain.addTransaction(txData);
+            if (p2p) p2p.announceTransaction(txData);
 
             return txData.hash;
         } catch (error) {
@@ -517,7 +566,7 @@ const rpcMethods = {
             throw { code: -32000, message: 'solo se admiten transferencias (sin despliegue de contratos)' };
         }
 
-        blockchain.addTransaction({
+        const recibida = {
             from: decoded.from,
             to: decoded.to,
             amount: Number(decoded.value) / 1e18,
@@ -525,7 +574,10 @@ const rpcMethods = {
             timestamp: Date.now(),
             raw,
             hash: decoded.hash
-        });
+        };
+
+        blockchain.addTransaction(recibida);
+        if (p2p) p2p.announceTransaction(recibida);
 
         return decoded.hash;
     },
@@ -604,7 +656,15 @@ app.post('/', limiterRpc, (req, res) => {
     }
 });
 
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
+    if (p2p && String((req && req.url) || '').split('?')[0] === '/p2p') {
+        p2p.attachWebSocket(ws, {
+            remoteAddress: req.socket && req.socket.remoteAddress,
+            remotePort: req.socket && req.socket.remotePort
+        });
+        return;
+    }
+
     console.log('Nuevo cliente WebSocket conectado');
 
     ws.on('message', (message) => {

@@ -13,7 +13,8 @@ const { verifyOwner, recoverSigner } = require('../domains/auth');
 const { createFaucet } = require('./faucet');
 
 // API de la app: lee del mismo proceso, sin saltos HTTP al RPC.
-function createAppApi({ blockchain, mining }) {
+function createAppApi({ blockchain, mining, peers }) {
+    const contarPeers = typeof peers === 'function' ? peers : () => 0;
     const router = express.Router();
 
     const domainsFile = process.env.DOMAINS_FILE || path.join(__dirname, '../../data/domains.json');
@@ -73,7 +74,7 @@ function createAppApi({ blockchain, mining }) {
             pending: blockchain.pendingTransactions.length,
             domains: domainList().length,
             uptime: Math.floor(process.uptime()),
-            peers: 0
+            peers: contarPeers()
         };
 
         if ((req.get('accept') || '').includes('text/html')) {

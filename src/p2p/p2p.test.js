@@ -299,3 +299,85 @@ describe('descubrimiento de peers (PEX)', () => {
         expect(advertised).not.toContain(a.port);
     });
 });
+
+describe('transporte WebSocket (para hostings que solo abren el 443)', () => {
+    test('dos nodos se emparejan por /p2p y el bloque minado llega al otro', async () => {
+        const http = require('http');
+        const { WebSocketServer } = require('ws');
+
+        const servidor = http.createServer();
+        const wss = new WebSocketServer({ server: servidor });
+        await new Promise(listo => servidor.listen(0, '127.0.0.1', listo));
+        const puerto = servidor.address().port;
+
+        const anfitrion = await makeNode();
+        wss.on('connection', (ws, req) => {
+            if (String(req.url).split('?')[0] === '/p2p') {
+                anfitrion.attachWebSocket(ws, { remoteAddress: '127.0.0.1', remotePort: 0 });
+            }
+        });
+
+        const invitado = await makeNode();
+
+        try {
+            invitado.seed([`ws://127.0.0.1:${puerto}/p2p`], 60000);
+
+            expect(await waitFor(() => anfitrion.peers.size === 1 && invitado.peers.size === 1)).toBe(true);
+
+            anfitrion.miner = '0x' + '22'.repeat(20);
+            const bloque = anfitrion.mineOnce();
+            expect(bloque.index).toBeGreaterThan(0);
+
+            expect(await waitFor(() => invitado.chain.getHeight() === anfitrion.chain.getHeight())).toBe(true);
+            expect(invitado.chain.getLatestBlock().hash).toBe(bloque.hash);
+        } finally {
+            await invitado.close();
+            await anfitrion.close();
+            await new Promise(listo => wss.close(listo));
+            await new Promise(listo => servidor.close(listo));
+        }
+    });
+
+    test('el anuncio de una transacción propia se propaga', async () => {
+        const http = require('http');
+        const { WebSocketServer } = require('ws');
+
+        const servidor = http.createServer();
+        const wss = new WebSocketServer({ server: servidor });
+        await new Promise(listo => servidor.listen(0, '127.0.0.1', listo));
+        const puerto = servidor.address().port;
+
+        const anfitrion = await makeNode();
+        wss.on('connection', (ws, req) => {
+            if (String(req.url).split('?')[0] === '/p2p') {
+                anfitrion.attachWebSocket(ws, { remoteAddress: '127.0.0.1', remotePort: 0 });
+            }
+        });
+
+        const invitado = await makeNode();
+
+        try {
+            invitado.seed([`ws://127.0.0.1:${puerto}/p2p`], 60000);
+            expect(await waitFor(() => anfitrion.peers.size === 1 && invitado.peers.size === 1)).toBe(true);
+
+            const keys = generateKeyPair();
+            anfitrion.miner = keys.address;
+            anfitrion.mineOnce();
+            anfitrion.mineOnce();
+
+            // El invitado necesita el mismo saldo antes de aceptar la transacción.
+            expect(await waitFor(() => invitado.chain.getHeight() === anfitrion.chain.getHeight())).toBe(true);
+
+            const tx = signedTx(keys.address, '0x' + '44'.repeat(20), 5, 0, keys);
+            anfitrion.chain.addTransaction(tx);
+            anfitrion.announceTransaction(tx);
+
+            expect(await waitFor(() => invitado.chain.pendingTransactions.length === 1)).toBe(true);
+        } finally {
+            await invitado.close();
+            await anfitrion.close();
+            await new Promise(listo => wss.close(listo));
+            await new Promise(listo => servidor.close(listo));
+        }
+    });
+});

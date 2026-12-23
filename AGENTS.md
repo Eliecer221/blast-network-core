@@ -63,6 +63,28 @@ Reglas que no se deben romper:
 - No hay EVM: no se despliegan contratos ni se importan tokens ERC-20.
   `eth_getCode` devuelve `0x` a propósito.
 
+
+## Peers por WebSocket (lo que hace posible la red abierta)
+
+El nodo público del hosting (Render/Cloudflare) **no puede recibir TCP crudo**:
+solo se publica el 443. Por eso el nodo RPC levanta además una puerta P2P en
+`wss://<host>/p2p`, sobre el mismo servidor HTTP, con el mismo protocolo y el
+mismo cifrado. `src/p2p/ws-socket.js` adapta un WebSocket al contrato de socket
+que espera `Peer`, así que ambos transportes comparten handshake y mensajes.
+
+Variables: `P2P_SEEDS` (semillas separadas por coma, `wss://host/p2p` o
+`host:puerto`), `P2P_SEED_INTERVAL_MS` (reintento, 30 s por defecto) y
+`P2P_DISABLED=1` para apagar el P2P. `GET /api/p2p` publica nodeId, URL ws,
+peers y altura: es lo que se copia como semilla en otro nodo.
+
+Para levantar un segundo nodo:
+
+```
+node src/p2p/node-cli.js --ws-port 9345 --seeds wss://blast-network.vip/p2p
+```
+
+El CLI acepta `--ws-port` para recibir peers por proxy y `--seeds` con URLs
+`ws://` o `wss://` además de `host:puerto`.
 ## Descubrimiento de peers
 
 - `hello` y `hello_ack` anuncian `listenPort`. Sin ese dato el puerto que se ve

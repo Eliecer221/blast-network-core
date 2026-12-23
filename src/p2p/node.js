@@ -1,9 +1,11 @@
 const net = require('net');
 const crypto = require('crypto');
+const WebSocket = require('ws');
 const { EventEmitter } = require('events');
 
 const { Blockchain, Block, BLOCK_TIME, NETWORK_ID, txId } = require('../blockchain');
 const { Peer, HANDSHAKE_TIMEOUT_MS } = require('./peer');
+const { WsSocket } = require('./ws-socket');
 const {
     createIdentity,
     createEphemeral,
@@ -41,6 +43,8 @@ class P2PNode extends EventEmitter {
         this.server = null;
         this.port = null;
         this.closed = false;
+        this.seedUrls = new Set();
+        this.seedTimer = null;
         this.syncing = false;
         this.miner = null;
         this.mineTimer = null;
@@ -79,6 +83,8 @@ class P2PNode extends EventEmitter {
         }, HANDSHAKE_TIMEOUT_MS);
         peer.once('ready', () => clearTimeout(timeout));
         peer.once('close', () => clearTimeout(timeout));
+
+        return peer;
     }
 
     connect(host, port) {
@@ -86,7 +92,20 @@ class P2PNode extends EventEmitter {
         if (this.banned.has(host)) return null;
         if (this.peers.size >= this.maxPeers) return null;
 
-        const socket = net.connect({ host, port });
+        return this.connectSocket(net.connect({ host, port }));
+    }
+
+    // Saliente por cualquier transporte: el handshake es el mismo que por TCP.
+    connectSocket(socket) {
+        if (this.closed) {
+            try { socket.destroy(); } catch (error) { /* ya cerrado */ }
+            return null;
+        }
+        if (this.peers.size >= this.maxPeers) {
+            try { socket.destroy(); } catch (error) { /* ya cerrado */ }
+            return null;
+        }
+
         const peer = new Peer(socket, 'outbound');
         this.attach(peer);
 
@@ -108,6 +127,62 @@ class P2PNode extends EventEmitter {
         return peer;
     }
 
+    // Entrada por WebSocket: el hosting solo publica el 443, así que el TCP
+    // crudo no llega desde fuera y los peers entran por aquí.
+    attachWebSocket(ws, info = {}) {
+        if (this.closed) return null;
+        return this.handleInbound(new WsSocket(ws, info));
+    }
+
+    connectWebSocket(url) {
+        if (this.closed) return null;
+        if (this.peers.size >= this.maxPeers) return null;
+        if (this.seedUrls.has(url)) return null;
+
+        this.seedUrls.add(url);
+
+        const ws = new WebSocket(url, { handshakeTimeout: HANDSHAKE_TIMEOUT_MS });
+        const soltar = () => this.seedUrls.delete(url);
+
+        ws.on('open', () => {
+            soltar();
+            this.connectSocket(new WsSocket(ws, { remoteAddress: url, remotePort: 0 }));
+        });
+        ws.on('error', soltar);
+        ws.on('close', soltar);
+
+        return ws;
+    }
+
+    // Semillas: se reintenta cada medio minuto para que un peer que arranca
+    // después, o que se cayó, vuelva solo.
+    seed(urls, intervalMs = 30000) {
+        const semillas = (Array.isArray(urls) ? urls : [urls]).map(url => String(url || '').trim()).filter(Boolean);
+        if (!semillas.length) return;
+
+        const intentar = () => {
+            if (this.closed || this.peers.size >= this.maxPeers) return;
+
+            for (const semilla of semillas) {
+                if (/^wss?:\/\//i.test(semilla)) {
+                    this.connectWebSocket(semilla);
+                    continue;
+                }
+
+                const [host, puerto] = semilla.split(':');
+                const numero = Number(puerto);
+                if (!host || !Number.isInteger(numero)) continue;
+                if (this.isSelf(host, numero) || this.isConnected(host, numero)) continue;
+
+                this.connect(host, numero);
+            }
+        };
+
+        intentar();
+        this.seedTimer = setInterval(intentar, intervalMs);
+        if (this.seedTimer.unref) this.seedTimer.unref();
+    }
+
     attach(peer) {
         this.peers.add(peer);
         peer.on('message', message => this.onMessage(peer, message));
@@ -121,6 +196,8 @@ class P2PNode extends EventEmitter {
     async close() {
         this.closed = true;
         if (this.mineTimer) clearInterval(this.mineTimer);
+        if (this.seedTimer) clearInterval(this.seedTimer);
+        this.seedUrls.clear();
         for (const peer of this.peers) peer.close('nodo cerrando');
         this.peers.clear();
         if (this.server) {
@@ -436,6 +513,18 @@ class P2PNode extends EventEmitter {
     }
 
     // ---------- API local ----------
+
+    // Sin esto, un bloque minado aquí no llega a los demás hasta que ellos
+    // pidan la cadena, y una transacción local se queda sin propagar.
+    announceBlock(block) {
+        this.rememberBlock(block.hash);
+        this.broadcast({ type: 'block', block: block.toJSON() });
+    }
+
+    announceTransaction(tx) {
+        this.rememberTx(txId(tx));
+        this.broadcast({ type: 'tx', tx });
+    }
 
     submitTransaction(tx) {
         this.chain.addTransaction(tx);
