@@ -206,3 +206,38 @@ describe('envío y confirmación de transacciones', () => {
         expect(blockchain.isValidChain()).toBe(true);
     });
 });
+
+describe('límite de peticiones', () => {
+    function getHtml(path) {
+        return new Promise((resolve, reject) => {
+            http.get(`${baseUrl}${path}`, { headers: { Accept: 'text/html' } }, (response) => {
+                let data = '';
+                response.on('data', chunk => { data += chunk; });
+                response.on('end', () => resolve({ status: response.statusCode, body: data }));
+            }).on('error', reject);
+        });
+    }
+
+    test('la web no se limita por muchas visitas', async () => {
+        for (let i = 0; i < 130; i += 1) {
+            const { status, body } = await getHtml('/');
+            expect(status).toBe(200);
+            expect(body).toContain('<!DOCTYPE html>');
+            expect(body).not.toContain('Too many requests');
+        }
+    }, 60000);
+
+    test('los ficheros de la app tampoco se limitan', async () => {
+        for (let i = 0; i < 120; i += 1) {
+            const script = await getRaw('/app.js');
+            expect(script).toContain('CHAIN_ID');
+        }
+    }, 60000);
+
+    test('la api aguanta el sondeo de varias pestañas', async () => {
+        for (let i = 0; i < 90; i += 1) {
+            const config = await get('/api/config');
+            expect(config.feeRate).toBeGreaterThan(0);
+        }
+    }, 60000);
+});

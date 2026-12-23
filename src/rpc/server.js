@@ -216,12 +216,18 @@ app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false 
 app.use(cors());
 app.use(express.json());
 
-const limiter = rateLimit({
+// La app consulta saldo, ganancias y actividad cada 5 s: 600/min por IP deja
+// sitio a varias pestañas abiertas. Las páginas y los ficheros estáticos no se
+// limitan, o una visita normal acabaría viendo el JSON de error en vez de la web.
+const limiteComun = {
     windowMs: 1 * 60 * 1000,
-    max: 100,
+    max: 600,
+    standardHeaders: true,
+    legacyHeaders: false,
     message: { jsonrpc: '2.0', error: { code: -32000, message: 'Too many requests' }, id: null }
-});
-app.use(limiter);
+};
+const limiterApi = rateLimit(limiteComun);
+const limiterRpc = rateLimit(limiteComun);
 
 app.use((req, res, next) => {
     console.log(`[${new Date().toISOString()}] ${req.method} ${req.path}`);
@@ -245,7 +251,7 @@ app.get('/', (req, res) => {
 // Formato Prometheus: lo que necesita cualquier panel o alerta.
 // App unificada: se sirve desde el mismo nodo, así MetaMask y la interfaz
 // comparten origen y no hace falta configurar CORS ni un segundo servicio.
-app.use('/api', createAppApi({ blockchain }));
+app.use('/api', limiterApi, createAppApi({ blockchain }));
 app.use('/explorer', createExplorer(blockchain, {
     chainId: CHAIN_ID,
     publicUrl: PUBLIC_URL,
@@ -520,7 +526,7 @@ const rpcMethods = {
     })
 };
 
-app.post('/', (req, res) => {
+app.post('/', limiterRpc, (req, res) => {
     const { jsonrpc, method, params, id } = req.body;
 
     if (rpcMethods[method]) {
