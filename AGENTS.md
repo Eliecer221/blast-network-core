@@ -114,6 +114,11 @@ npm run wallet            # CLI de wallet
   programadas en 6 días con `*/15` y `*/5`). No confiar en `schedule` para nada
   crítico: el snapshot lo publica el nodo (`src/rpc/snapshotPublisher.js`) cada
   `SNAPSHOT_PUBLISH_MINUTES` con la API de Git, y también al recibir SIGTERM.
+- `GET /` sirve el HTML salvo que el cliente pida `application/json` sin aceptar
+  `text/html`. Los rastreadores piden `Accept: */*`: si vuelve a contestar la
+  ficha JSON por defecto, se pierden las tarjetas al compartir y la indexación
+  (los `og:` nunca llegan). `robots.txt` y `sitemap.xml` son estáticos en
+  `src/app/public`, y el sitemap apunta al dominio de producción.
 - Las direcciones se guardan en minúsculas (`clave()` en `src/blockchain/index.js`).
   MetaMask manda checksum: sin normalizar, el mismo saldo aparece como dos cuentas.
 - El botón **Retirar todo** de la app (`app.js`) rellena el saldo completo, pero
