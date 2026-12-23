@@ -130,7 +130,13 @@ function pantallaDesdeHash() {
     const nombre = window.location.hash.replace('#', '');
     const pestanas = { inicio: 'resumen', resumen: 'resumen', cartera: 'wallet', wallet: 'wallet', actividad: 'actividad', red: 'red' };
 
-    if (pestanas[nombre]) {
+    if (nombre === 'manual' || nombre === 'ayuda') {
+        showView('wallet');
+        setTimeout(() => {
+            const caja = document.getElementById('manual-rapido');
+            if (caja) caja.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        }, 60);
+    } else if (pestanas[nombre]) {
         cerrarPantallas();
         showView(pestanas[nombre]);
     } else if (nombre && document.querySelector(`[data-screen="${nombre}"]`)) {
@@ -860,6 +866,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('hub-search-form').addEventListener('submit', runSearch);
     document.getElementById('btn-connect').addEventListener('click', connectWallet);
+
+    document.getElementById('btn-manual-ayuda').addEventListener('click', () => {
+        document.getElementById('manual-rapido').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    });
 
     document.getElementById('manual-form').addEventListener('submit', async event => {
         event.preventDefault();

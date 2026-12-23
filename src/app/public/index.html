@@ -394,6 +394,10 @@
           Usar una dirección sin conectar
         </button>
 
+        <button type="button" id="btn-manual-ayuda" class="self-center font-body text-body-sm text-light-primary underline">
+          ¿Cómo funciona? Ver el manual
+        </button>
+
         <form id="manual-form" novalidate hidden class="bg-light-surface-container-low border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-2">
           <label for="manual-address" class="font-body text-body-sm text-light-on-surface-variant">
             Pega la dirección que copiaste de MetaMask o Brave Wallet
@@ -468,6 +472,86 @@
           <ul id="wallet-movements" class="flex flex-col divide-y divide-light-outline-variant">
             <li class="px-gutter-md py-3 font-body text-body-sm text-light-on-surface-variant">Conecta tu billetera para ver tus movimientos.</li>
           </ul>
+        </article>
+
+        <article id="manual-rapido" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden scroll-mt-4">
+          <header class="px-gutter-md py-3 border-b border-light-outline-variant flex items-start gap-2.5">
+            <span class="material-symbols-outlined text-[20px] text-light-primary" aria-hidden="true">menu_book</span>
+            <div class="flex flex-col">
+              <h2 class="font-headline text-title-md text-light-on-surface">Manual rápido</h2>
+              <p class="font-body text-body-sm text-light-on-surface-variant">Todo lo que puedes hacer, en 6 pasos.</p>
+            </div>
+          </header>
+
+          <ol class="flex flex-col divide-y divide-light-outline-variant">
+            <li class="px-gutter-md py-3 flex gap-3">
+              <span class="w-6 h-6 mt-0.5 rounded-full bg-light-primary text-light-on-primary font-headline text-label-md flex items-center justify-center shrink-0">1</span>
+              <div class="flex flex-col gap-0.5">
+                <h3 class="font-body text-label-lg text-light-on-surface">Conecta tu billetera</h3>
+                <p class="font-body text-body-sm text-light-on-surface-variant">Pulsa <strong class="font-semibold">Conectar billetera</strong> y acepta en Brave Wallet o MetaMask. El botón te dice cuál quedó conectada.</p>
+              </div>
+            </li>
+            <li class="px-gutter-md py-3 flex gap-3">
+              <span class="w-6 h-6 mt-0.5 rounded-full bg-light-primary text-light-on-primary font-headline text-label-md flex items-center justify-center shrink-0">2</span>
+              <div class="flex flex-col gap-0.5">
+                <h3 class="font-body text-label-lg text-light-on-surface">O consulta sin conectar</h3>
+                <p class="font-body text-body-sm text-light-on-surface-variant">Con <strong class="font-semibold">Usar una dirección sin conectar</strong> pegas una dirección y ves saldo, ganancias y movimientos. No hace falta instalar nada; para firmar sí.</p>
+              </div>
+            </li>
+            <li class="px-gutter-md py-3 flex gap-3">
+              <span class="w-6 h-6 mt-0.5 rounded-full bg-light-primary text-light-on-primary font-headline text-label-md flex items-center justify-center shrink-0">3</span>
+              <div class="flex flex-col gap-0.5">
+                <h3 class="font-body text-label-lg text-light-on-surface">Recibe BLAST</h3>
+                <p class="font-body text-body-sm text-light-on-surface-variant">Abre <strong class="font-semibold">Recibir</strong> y comparte tu dirección o el QR. Solo funciona en la red BLAST (chainId 8888): desde otra red los fondos se pierden.</p>
+              </div>
+            </li>
+            <li class="px-gutter-md py-3 flex gap-3">
+              <span class="w-6 h-6 mt-0.5 rounded-full bg-light-primary text-light-on-primary font-headline text-label-md flex items-center justify-center shrink-0">4</span>
+              <div class="flex flex-col gap-0.5">
+                <h3 class="font-body text-label-lg text-light-on-surface">Envía BLAST</h3>
+                <p class="font-body text-body-sm text-light-on-surface-variant">En <strong class="font-semibold">Enviar</strong> escribes la dirección o un dominio .blast y la cantidad. La comisión de red es del 1 % y se descuenta aparte.</p>
+              </div>
+            </li>
+            <li class="px-gutter-md py-3 flex gap-3">
+              <span class="w-6 h-6 mt-0.5 rounded-full bg-light-primary text-light-on-primary font-headline text-label-md flex items-center justify-center shrink-0">5</span>
+              <div class="flex flex-col gap-0.5">
+                <h3 class="font-body text-label-lg text-light-on-surface">Retira lo disponible</h3>
+                <p class="font-body text-body-sm text-light-on-surface-variant"><strong class="font-semibold">Retirar</strong> manda lo disponible a otra billetera o exchange. El total ganado no baja: es tu historial.</p>
+              </div>
+            </li>
+            <li class="px-gutter-md py-3 flex gap-3">
+              <span class="w-6 h-6 mt-0.5 rounded-full bg-light-primary text-light-on-primary font-headline text-label-md flex items-center justify-center shrink-0">6</span>
+              <div class="flex flex-col gap-0.5">
+                <h3 class="font-body text-label-lg text-light-on-surface">Registra tu dominio .blast</h3>
+                <p class="font-body text-body-sm text-light-on-surface-variant">En <strong class="font-semibold">Dominios</strong> compruebas si está libre y lo registras firmando con la billetera. Después puedes transferirlo o recibirlo por tu nombre.</p>
+              </div>
+            </li>
+          </ol>
+
+          <div class="px-gutter-md py-3 border-t border-light-outline-variant flex flex-col gap-2 bg-light-surface-container-low">
+            <h3 class="font-body text-label-lg text-light-on-surface">Conceptos en una línea</h3>
+            <dl class="grid grid-cols-1 gap-2">
+              <div class="flex flex-col">
+                <dt class="font-body text-label-md font-semibold text-light-on-surface">Ganancias</dt>
+                <dd class="font-body text-body-sm text-light-on-surface-variant">Todo lo que entró: minería, transferencias y faucet.</dd>
+              </div>
+              <div class="flex flex-col">
+                <dt class="font-body text-label-md font-semibold text-light-on-surface">Disponible</dt>
+                <dd class="font-body text-body-sm text-light-on-surface-variant">Lo que puedes retirar ahora mismo.</dd>
+              </div>
+              <div class="flex flex-col">
+                <dt class="font-body text-label-md font-semibold text-light-on-surface">Solo consulta</dt>
+                <dd class="font-body text-body-sm text-light-on-surface-variant">La app nunca guarda tus claves; sin billetera no se firma nada.</dd>
+              </div>
+              <div class="flex flex-col">
+                <dt class="font-body text-label-md font-semibold text-light-on-surface">Faucet</dt>
+                <dd class="font-body text-body-sm text-light-on-surface-variant">BLAST de prueba: Ganancias → Pedir BLAST al faucet.</dd>
+              </div>
+            </dl>
+            <p class="font-body text-body-sm text-light-on-surface-variant pt-1 border-t border-light-outline-variant">
+              Suministro máximo 42 M · 12 BLAST por bloque cada 5 s · premine 0.
+            </p>
+          </div>
         </article>
       </section>
 

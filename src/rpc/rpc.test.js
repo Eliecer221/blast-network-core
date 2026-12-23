@@ -241,3 +241,23 @@ describe('límite de peticiones', () => {
         }
     }, 60000);
 });
+
+describe('app servida', () => {
+    function pagina() {
+        return new Promise((resolve, reject) => {
+            http.get(`${baseUrl}/`, { headers: { Accept: 'text/html' } }, (response) => {
+                let data = '';
+                response.on('data', chunk => { data += chunk; });
+                response.on('end', () => resolve(data));
+            }).on('error', reject);
+        });
+    }
+
+    test('la cartera trae el manual rápido y el modo consulta', async () => {
+        const html = await pagina();
+        expect(html).toContain('id="manual-rapido"');
+        expect(html).toContain('Manual rápido');
+        expect(html).toContain('id="manual-form"');
+        expect(html).toContain('Usar una dirección sin conectar');
+    });
+});
