@@ -807,6 +807,13 @@ document.addEventListener('DOMContentLoaded', () => {
         setText('net-client', `BLAST/1.0.0 · fee ${(config.feeRate * 100).toFixed(0)}%`);
     });
 
+    // Enlace directo a una pantalla (#retirar, #ganancias…) al abrir la app.
+    const inicial = window.location.hash.replace('#', '');
+    if (document.querySelector(`[data-screen="${inicial}"]`)) {
+        showView('wallet');
+        abrirPantalla(inicial);
+    }
+
     loadDomains();
     renderSinCuenta();
     refresh();
