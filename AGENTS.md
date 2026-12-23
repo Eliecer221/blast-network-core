@@ -113,3 +113,26 @@ npm run wallet            # CLI de wallet
   `SNAPSHOT_PUBLISH_MINUTES` con la API de Git, y también al recibir SIGTERM.
 - Las direcciones se guardan en minúsculas (`clave()` en `src/blockchain/index.js`).
   MetaMask manda checksum: sin normalizar, el mismo saldo aparece como dos cuentas.
+
+## Cartera de la app (estilo MetaMask)
+
+- La interfaz vive en `src/app/public/index.html` + `app.js`. La pestaña Cartera
+  es el inicio y cada acción abre **su propia pantalla** (`[data-screen]`:
+  `enviar`, `recibir`, `retirar`, `ganancias`, `dominios`) con `abrirPantalla()`,
+  que empuja `#pantalla` al historial para que el gesto de atrás del móvil cierre
+  la ventana. Un enlace directo (`/  #retirar`) abre esa pantalla al cargar.
+- "Ganancias" es dinero **que entró** (`income`: transferencias recibidas y
+  minería) más el faucet. Retirar baja el saldo pero no el total: es historial.
+  Se calcula en `getEarnings()`/`getActivity()` de `src/blockchain/index.js` y se
+  sirve en `/api/earnings/:address` y `/api/activity/:address?limit=`.
+- El QR de recibir lo genera el nodo en `/api/qr/:address` (dependencia `qrcode`,
+  SVG con caché de un día). Sin cuenta conectada la pantalla no muestra un QR vacío.
+- El hash que devuelve `/api/activity` va **sin** `0x`: el explorador exige
+  `/explorer/tx/0x<hash>` (`const HASH = /^0x[0-9a-fA-F]{64}$/`). Si cambias uno,
+  cambia el otro o los enlaces dan 404.
+- El faucet guarda su libro en la carpeta de `DOMAINS_FILE`. `createAppApi` **no**
+  acepta `domainsFile` por parámetro: lee la variable de entorno. En los tests hay
+  que fijar `process.env.DOMAINS_FILE` a un directorio temporal o los límites por
+  IP y el registro real se arrastran entre suites.
+- Retirar reutiliza `enviarBlast()` (misma firma MetaMask que Enviar). La comisión
+  del 1 % se cobra aparte: retirar 4 de 10 deja 5,96 disponibles.
