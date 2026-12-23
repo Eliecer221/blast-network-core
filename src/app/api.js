@@ -413,6 +413,57 @@ function createAppApi({ blockchain, mining }) {
     // Serie de acuñación para la pantalla de minado. Se agrupa la cadena que el
     // nodo conserva en tramos y los huecos se rellenan con ceros: así la gráfica
     // enseña también los parones del minero.
+    // Lo que se acuña en los próximos N bloques, contando los halvings: se salta
+    // era a era en vez de bloque a bloque para no recorrer millones de índices.
+    function acunarEnBloques(altura, bloques, reward, halvingInterval, tailReward) {
+        const hasta = altura + bloques;
+        let suma = 0;
+        let indice = altura + 1;
+
+        while (indice <= hasta) {
+            const era = Math.floor(indice / halvingInterval);
+            const premio = Math.max(reward / Math.pow(2, era), tailReward);
+            const finEra = Math.min(hasta, (era + 1) * halvingInterval);
+
+            suma += (finEra - indice + 1) * premio;
+            indice = finEra + 1;
+        }
+
+        return suma;
+    }
+
+    function proyeccionMinado(altura, tokenomia) {
+        const bloquesDia = Math.round(86400 / tokenomia.blockTime);
+        const horizontes = {
+            dia: bloquesDia,
+            mes: bloquesDia * 30,
+            semestre: Math.round(bloquesDia * 182.5),
+            anio: bloquesDia * 365
+        };
+
+        const blast = {};
+        for (const [nombre, bloques] of Object.entries(horizontes)) {
+            blast[nombre] = Number(acunarEnBloques(
+                altura,
+                bloques,
+                tokenomia.initialReward,
+                tokenomia.halvingInterval,
+                tokenomia.tailReward
+            ).toFixed(6));
+        }
+
+        const bloquesHastaHalving = Math.max(0, tokenomia.halvingInterval - altura);
+
+        return {
+            bloques: horizontes,
+            blast,
+            bloquesPorDia: bloquesDia,
+            bloquesHastaHalving,
+            halvingEnDias: Number((bloquesHastaHalving * tokenomia.blockTime / 86400).toFixed(1)),
+            premioDespuesDelHalving: Math.max(tokenomia.initialReward / 2, tokenomia.tailReward)
+        };
+    }
+
     function serieMinado({ bucketSeconds, limite, direccion }) {
         const bucketMs = bucketSeconds * 1000;
         const cadena = blockchain.chain;
@@ -490,6 +541,7 @@ function createAppApi({ blockchain, mining }) {
                 hastaBloque,
                 minero: mining ? mining.estado().minero : null
             },
+            proyeccion: proyeccionMinado(blockchain.getHeight(), blockchain.getTokenomics()),
             cuenta: direccion
                 ? {
                     address: direccion,

@@ -331,3 +331,37 @@ describe('serie de minado', () => {
         }
     });
 });
+
+describe('proyección de ganancia', () => {
+    const { generateKeyPair } = require('../blockchain');
+
+    test('estima día, mes, semestre y año con el halving incluido', async () => {
+        const cadena = new Blockchain();
+        cadena.minePendingTransactions(generateKeyPair().address);
+
+        const app = express();
+        app.use('/api', createAppApi({ blockchain: cadena }));
+        const servidor = await new Promise((resolve) => {
+            const s = app.listen(0, '127.0.0.1', () => resolve(s));
+        });
+
+        try {
+            const url = `http://127.0.0.1:${servidor.address().port}/api/mining/series?buckets=5`;
+            const { proyeccion } = await (await fetch(url)).json();
+
+            // 17.280 bloques al día a 12 BLAST y sin halvings a la vista.
+            expect(proyeccion.bloquesPorDia).toBe(17280);
+            expect(proyeccion.blast.dia).toBe(207360);
+            expect(proyeccion.blast.mes).toBe(6220800);
+            expect(proyeccion.blast.semestre).toBe(37843200);
+
+            // El año pasa por el halving: algo más de 12 y menos de 6 BLAST por bloque.
+            expect(proyeccion.blast.anio).toBeGreaterThan(6_200_000 * 12);
+            expect(proyeccion.blast.anio).toBeLessThan(17280 * 365 * 12);
+            expect(proyeccion.premioDespuesDelHalving).toBe(6);
+            expect(proyeccion.halvingEnDias).toBeGreaterThan(360);
+        } finally {
+            await new Promise(resolve => servidor.close(resolve));
+        }
+    });
+});

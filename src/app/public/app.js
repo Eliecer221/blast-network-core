@@ -1,6 +1,7 @@
 const CHAIN_ID = 8888;
 const CHAIN_ID_HEX = '0x' + CHAIN_ID.toString(16);
 const CUENTA_GUARDADA = 'blast:cuenta-manual';
+const PROYECCION_GUARDADA = 'blast:proyeccion';
 
 const state = {
     account: null,
@@ -8,7 +9,9 @@ const state = {
     provider: null,
     walletName: '',
     manual: false,
-    mining: null
+    mining: null,
+    serieMinado: null,
+    proyeccion: { horas: 24, mineros: 1 }
 };
 
 // Brave Wallet, MetaMask, Coinbase y compañía se anuncian en el mismo sitio.
@@ -268,6 +271,9 @@ function renderSerieMinado(datos) {
             : `#${red.desdeBloque.toLocaleString('es-ES')}–#${red.hastaBloque.toLocaleString('es-ES')} de ${red.bloquesRetenidos.toLocaleString('es-ES')}`);
     setText('mina-ficha-minero', red.minero ? short(red.minero, 4) : '—');
 
+    state.serieMinado = datos;
+    renderProyeccion();
+
     graficoBarras('chart-minado', valores, { clase: 'fill-light-primary', alto: 120 });
     graficoBarras('chart-ritmo', ritmo, { clase: 'fill-light-primary-container', alto: 56, etiqueta: 'bloques' });
 
@@ -295,6 +301,97 @@ function renderSerieMinado(datos) {
     if (bloqueCuenta) bloqueCuenta.hidden = false;
 
     graficoBarras('chart-cuenta', suyos, { clase: 'fill-light-secondary-container', alto: 56 });
+}
+
+function pintarChips(contenedorId, atributo, elegido) {
+    const contenedor = document.getElementById(contenedorId);
+    if (!contenedor) return;
+
+    contenedor.querySelectorAll(`[data-${atributo}]`).forEach(boton => {
+        const activo = Number(boton.dataset[atributo.replace(/-(\w)/g, (_, letra) => letra.toUpperCase())]) === elegido;
+        boton.className = 'py-1.5 rounded-md font-mono text-mono-sm border '
+            + (activo
+                ? 'bg-light-primary text-light-on-primary border-light-primary'
+                : 'border-light-outline-variant text-light-on-surface-variant');
+        boton.setAttribute('aria-pressed', String(activo));
+    });
+}
+
+// La proyección llega calculada con los halvings ya aplicados para el nodo
+// encendido 24 h y un solo minero: aquí solo se reparte entre horas y mineros.
+function renderProyeccion() {
+    const datos = state.serieMinado;
+    if (!datos || !datos.proyeccion) return;
+
+    const { blast, halvingEnDias, bloquesHastaHalving, premioDespuesDelHalving } = datos.proyeccion;
+    const factor = (state.proyeccion.horas / 24) / state.proyeccion.mineros;
+    const periodo = dias => {
+        if (dias < 40) return `${dias} días`;
+        if (dias < 400) return `${Math.round(dias / 30)} meses`;
+        return `${(dias / 365).toFixed(1)} años`;
+    };
+
+    setText('proy-dia', `${formatBlast(blast.dia * factor)} BLAST`);
+    setText('proy-mes', `${formatBlast(blast.mes * factor)} BLAST`);
+    setText('proy-semestre', `${formatBlast(blast.semestre * factor)} BLAST`);
+    setText('proy-anio', `${formatBlast(blast.anio * factor)} BLAST`);
+
+    setText('proy-halving', bloquesHastaHalving > 0 ? `halving en ${periodo(halvingEnDias)}` : 'halving hecho');
+
+    const reparto = state.proyeccion.mineros === 1
+        ? 'tú solo te llevas todos los bloques'
+        : `${state.proyeccion.mineros} mineros al mismo ritmo`;
+
+    setText('proy-nota',
+        `Nodo ${state.proyeccion.horas} h/día · ${reparto} · el premio baja a ${premioDespuesDelHalving} BLAST con el halving. `
+        + 'No cuenta comisiones: hoy el mempool está vacío.');
+
+    pintarChips('proy-horas', 'proy-horas', state.proyeccion.horas);
+    pintarChips('proy-mineros', 'proy-mineros', state.proyeccion.mineros);
+}
+
+function guardarProyeccion() {
+    try {
+        localStorage.setItem(PROYECCION_GUARDADA, JSON.stringify(state.proyeccion));
+    } catch (error) {
+        /* modo privado: se queda solo en memoria */
+    }
+}
+
+function cargarProyeccion() {
+    try {
+        const guardado = JSON.parse(localStorage.getItem(PROYECCION_GUARDADA) || 'null');
+        if (guardado && Number(guardado.horas) > 0 && Number(guardado.mineros) > 0) {
+            state.proyeccion = { horas: Number(guardado.horas), mineros: Number(guardado.mineros) };
+        }
+    } catch (error) {
+        /* sin preferencias guardadas */
+    }
+}
+
+function conectarProyeccion() {
+    const cajaHoras = document.getElementById('proy-horas');
+    const cajaMineros = document.getElementById('proy-mineros');
+
+    if (cajaHoras) {
+        cajaHoras.addEventListener('click', (evento) => {
+            const boton = evento.target.closest('[data-proy-horas]');
+            if (!boton) return;
+            state.proyeccion.horas = Number(boton.dataset.proyHoras);
+            guardarProyeccion();
+            renderProyeccion();
+        });
+    }
+
+    if (cajaMineros) {
+        cajaMineros.addEventListener('click', (evento) => {
+            const boton = evento.target.closest('[data-proy-mineros]');
+            if (!boton) return;
+            state.proyeccion.mineros = Number(boton.dataset.proyMineros);
+            guardarProyeccion();
+            renderProyeccion();
+        });
+    }
 }
 
 async function refreshSerieMinado() {
@@ -1105,6 +1202,9 @@ document.addEventListener('DOMContentLoaded', () => {
         await navigator.clipboard.writeText(state.account);
         avisar('Dirección copiada.');
     });
+
+    cargarProyeccion();
+    conectarProyeccion();
 
     document.querySelectorAll('[data-open-screen]').forEach(button => {
         button.addEventListener('click', () => abrirPantalla(button.dataset.openScreen));

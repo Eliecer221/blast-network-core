@@ -175,3 +175,11 @@ npm run wallet            # CLI de wallet
 - El HTML de `/` se sirve con la fecha de `app.js` en el `src`
   (`paginaConVersion`). Sin eso, tras un despliegue la pestaña abierta sigue
   ejecutando el JS viejo y la pantalla nueva no aparece.
+- La tarjeta «Proyección de ganancia» de `#minado` no hace cuentas en el
+  navegador: el endpoint devuelve `proyeccion` ya resuelta para 24 h y un solo
+  minero, contando los halvings era a era (`acunarEnBloques`), y la app solo
+  reparte ese número entre las horas encendidas y los mineros elegidos. Los
+  chips de horas y mineros se guardan en `localStorage` (`blast:proyeccion`).
+- Ojo con los números: `TOKENOMICS` no tiene tope duro (`supplyCap: null`), solo
+  halving cada 6.307.200 bloques hasta un mínimo de 0,5 BLAST. A 12 BLAST cada
+  5 s se cruzan los 42 M en ~202 días, mucho antes del primer halving (~365).
