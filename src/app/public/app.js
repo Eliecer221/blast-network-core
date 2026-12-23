@@ -45,7 +45,12 @@ function billetera() {
 }
 
 async function api(path) {
-    const response = await fetch(path, { headers: { Accept: 'application/json' } });
+    // En el plan gratuito el nodo se duerme sin visitas: la primera petición
+    // espera a que arranque (~50 s), así que no se corta antes de tiempo.
+    const response = await fetch(path, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(90000)
+    });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
 }
@@ -452,10 +457,11 @@ function renderStatus(status) {
     setText('net-chainid', String(status.chainId));
     setText('wallet-network', `BLAST (${status.chainId})`);
 
+    fallosSeguidos = 0;
     setBadge(true);
 }
 
-function setBadge(online) {
+function setBadge(online, despertando = false) {
     const badge = document.getElementById('badge-status');
     const dot = document.getElementById('badge-dot');
 
@@ -465,7 +471,7 @@ function setBadge(online) {
     badge.classList.toggle('text-light-on-error-container', !online);
     dot.classList.toggle('bg-success', online);
     dot.classList.toggle('bg-light-error', !online);
-    setText('badge-text', online ? 'Activa' : 'Sin conexión');
+    setText('badge-text', online ? 'Activa' : (despertando ? 'Despertando' : 'Sin conexión'));
 }
 
 function renderBlocks(blocks) {
@@ -500,7 +506,8 @@ async function refresh() {
         await refreshSerieMinado();
         if (state.account) await refreshAccount();
     } catch (error) {
-        setBadge(false);
+        fallosSeguidos += 1;
+        setBadge(false, fallosSeguidos <= 12);
     }
 }
 
