@@ -300,6 +300,13 @@ app.get('/retirar', (req, res) => {
     res.sendFile(path.join(RUTA_PUBLICA, 'retirar.html'));
 });
 
+// Enlace de pago compartible: /pagar?to=0x…|dominio.blast&amount=10
+// Cambia (o añade) la red antes de firmar, para no pagar en la cadena equivocada.
+app.get('/pagar', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.sendFile(path.join(RUTA_PUBLICA, 'pagar.html'));
+});
+
 // Formato Prometheus: lo que necesita cualquier panel o alerta.
 // App unificada: se sirve desde el mismo nodo, así MetaMask y la interfaz
 // comparten origen y no hace falta configurar CORS ni un segundo servicio.

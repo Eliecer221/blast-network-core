@@ -1322,6 +1322,13 @@ document.addEventListener('DOMContentLoaded', () => {
         avisar('Dirección copiada.');
     });
 
+    document.getElementById('btn-pay-link').addEventListener('click', async () => {
+        if (!state.account) return;
+        const enlace = `${window.location.origin}/pagar?to=${state.account}`;
+        await navigator.clipboard.writeText(enlace);
+        avisar('Enlace de cobro copiado.');
+    });
+
     document.getElementById('btn-activity-refresh').addEventListener('click', () => refreshAccount());
 
     api('/api/config').then(config => {

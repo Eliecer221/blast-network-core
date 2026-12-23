@@ -87,3 +87,24 @@ describe('Cambio a BLAST Network desde la interfaz', () => {
         expect(respuesta.cuerpo).toContain('Añadir la red a mi billetera');
     });
 });
+
+describe('Enlace de pago (/pagar)', () => {
+    test('sirve la página del enlace de pago', async () => {
+        const respuesta = await pedir('/pagar?to=0x' + '11'.repeat(20) + '&amount=5');
+
+        expect(respuesta.estado).toBe(200);
+        expect(respuesta.tipo).toContain('text/html');
+        expect(respuesta.cuerpo).toContain('Pagar en BLAST');
+        expect(respuesta.cuerpo).toContain('id="pagar"');
+        expect(respuesta.cuerpo).toContain('wallet_addEthereumChain');
+        expect(respuesta.cuerpo).toContain('eth_sendTransaction');
+    });
+
+    test('no tapa la app ni el modo retiro', async () => {
+        const pagar = await pedir('/pagar');
+        expect(pagar.cuerpo).not.toContain('id="view-minado"');
+
+        const app = await pedir('/', { headers: { Accept: 'text/html' } });
+        expect(app.cuerpo).toContain('id="btn-pay-link"');
+    });
+});

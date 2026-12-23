@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pagar BLAST · blastnetwork</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <style>
+    :root {
+      --accent: #0037B0;
+      --accent-soft: #E6EDFB;
+      --tinta: #101828;
+      --tenue: #5B6478;
+      --borde: #DCE1EA;
+      --fondo: #F5F7FA;
+      --alerta: #8A4B00;
+      --alerta-fondo: #FFF4E5;
+      --ok: #0B6B3A;
+      --error: #B42318;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 16px 48px;
+      background: var(--fondo);
+      color: var(--tinta);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+    }
+    .envoltorio { max-width: 560px; margin: 0 auto; }
+    header.barra { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+    .marca { display: flex; align-items: center; gap: 10px; }
+    .logo {
+      width: 36px; height: 36px; border-radius: 50%;
+      background: var(--accent); color: #fff; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+    }
+    h1 { font-size: 18px; margin: 0; }
+    .sub { font-size: 12px; color: var(--tenue); margin: 0; }
+    a.volver { font-size: 13px; color: var(--accent); text-decoration: none; }
+    a.volver:hover { text-decoration: underline; }
+    .aviso {
+      background: var(--alerta-fondo); color: var(--alerta);
+      border: 1px solid #F3D9B0; border-radius: 10px;
+      padding: 10px 12px; font-size: 13px; margin-bottom: 16px;
+    }
+    .tarjeta {
+      background: #fff; border: 1px solid var(--borde); border-radius: 12px;
+      padding: 16px; margin-bottom: 14px;
+    }
+    .tarjeta h2 { font-size: 14px; margin: 0 0 10px; }
+    .tarjeta p.nota { font-size: 12px; color: var(--tenue); margin: 0 0 12px; }
+    label { display: block; font-size: 12px; color: var(--tenue); margin: 10px 0 4px; }
+    input {
+      width: 100%; padding: 10px 12px; font-size: 14px; font-family: ui-monospace, monospace;
+      border: 1px solid var(--borde); border-radius: 8px; background: #fff; color: var(--tinta);
+    }
+    input:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+    .importe { font-size: 28px; font-weight: 700; font-family: ui-monospace, monospace; }
+    .botones { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    button {
+      font: inherit; font-size: 14px; border-radius: 8px; border: 1px solid transparent;
+      padding: 10px 14px; cursor: pointer;
+    }
+    button.principal { background: var(--accent); color: #fff; width: 100%; margin-top: 14px; }
+    button.principal:disabled { background: #9AA6C2; cursor: not-allowed; }
+    button.secundario { background: var(--accent-soft); color: var(--accent); border-color: #C7D6F4; }
+    .datos { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 6px 0; }
+    .datos + .datos { border-top: 1px dashed var(--borde); }
+    .datos span:last-child { font-family: ui-monospace, monospace; text-align: right; word-break: break-all; }
+    .destacado { font-weight: 600; color: var(--accent); }
+    .cuenta { font-family: ui-monospace, monospace; font-size: 13px; word-break: break-all; }
+    .estado { font-size: 13px; margin-top: 12px; min-height: 20px; }
+    .estado.ok { color: var(--ok); }
+    .estado.error { color: var(--error); }
+    footer { font-size: 12px; color: var(--tenue); text-align: center; margin-top: 18px; }
+  </style>
+</head>
+<body>
+  <div class="envoltorio">
+    <header class="barra">
+      <div class="marca">
+        <div class="logo">B</div>
+        <div>
+          <h1>Pagar en BLAST</h1>
+          <p class="sub">Red BLAST · chainId 8888</p>
+        </div>
+      </div>
+      <a class="volver" href="/">Volver a la app</a>
+    </header>
+
+    <p class="aviso">
+      Solo red BLAST. Si tu billetera no la tiene, se añade aquí mismo antes de firmar.
+    </p>
+
+    <section class="tarjeta">
+      <h2>1 · A quién pagas</h2>
+      <p class="cuenta" id="destino">—</p>
+      <p class="sub" id="destino-info"></p>
+      <div class="datos"><span>Importe que recibe</span><span class="destacado" id="importe-vista">—</span></div>
+      <p class="nota" id="concepto" hidden></p>
+      <label for="cantidad">Cantidad (BLAST)</label>
+      <input id="cantidad" inputmode="decimal" placeholder="0.0" autocomplete="off" spellcheck="false">
+      <div class="datos"><span>Comisión de red (se cobra aparte)</span><span id="comision">—</span></div>
+      <div class="datos"><span>Se descuenta de tu cuenta</span><span id="total">—</span></div>
+    </section>
+
+    <section class="tarjeta">
+      <h2>2 · Tu billetera</h2>
+      <p class="nota">La clave nunca sale de tu wallet. Aquí solo se prepara la transacción.</p>
+      <div class="botones">
+        <button id="conectar" class="secundario">Conectar wallet</button>
+        <button id="cambiar-red" class="secundario">Cambiar a BLAST Network</button>
+      </div>
+      <div id="cuenta-caja" hidden>
+        <p class="cuenta" id="cuenta">—</p>
+        <div class="datos"><span>Disponible</span><span id="saldo">—</span></div>
+      </div>
+      <button id="pagar" class="principal" disabled>Pagar</button>
+      <p class="estado" id="estado-pago"></p>
+    </section>
+
+    <footer>La comisión del 1 % se cobra aparte: para pagar 1.000 necesitas 1.010.</footer>
+  </div>
+
+<script>
+    const CADENA = '0x22b8';
+    const formato = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 6 });
+
+    const $ = (id) => document.getElementById(id);
+    const billetera = () => (typeof window.ethereum !== 'undefined' ? window.ethereum : null);
+
+    const ESTADO = { cuenta: null, destino: null, comision: 0.01, saldo: 0 };
+
+    function blastAWei(cantidad) {
+        const [entero, fraccion = ''] = String(cantidad).split('.');
+        const decimales = (fraccion + '0'.repeat(18)).slice(0, 18);
+        return BigInt(entero || '0') * 10n ** 18n + BigInt(decimales || '0');
+    }
+
+    function estado(elemento, texto, tipo = '') {
+        elemento.textContent = texto;
+        elemento.className = `estado ${tipo}`.trim();
+    }
+
+    async function rpc(method, params) {
+        const respuesta = await fetch('/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+        });
+        const datos = await respuesta.json();
+        if (datos.error) throw new Error(datos.error.message);
+        return datos.result;
+    }
+
+    function datosRed() {
+        return {
+            chainId: CADENA,
+            chainName: 'BLAST Network',
+            nativeCurrency: { name: 'BLAST', symbol: 'BLAST', decimals: 18 },
+            rpcUrls: [window.location.origin],
+            blockExplorerUrls: [`${window.location.origin}/explorer`]
+        };
+    }
+
+    // El pago no puede firmarse en otra cadena: se cambia y, si no existe, se añade.
+    async function asegurarRed(proveedor) {
+        const cadena = await proveedor.request({ method: 'eth_chainId' });
+        if (cadena === CADENA) return 'ya';
+
+        try {
+            await proveedor.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: CADENA }] });
+            return 'cambiada';
+        } catch (error) {
+            if (!error || (error.code !== 4902 && error.code !== -32603)) throw error;
+
+            await proveedor.request({ method: 'wallet_addEthereumChain', params: [datosRed()] });
+            return 'agregada';
+        }
+    }
+
+    async function resolverDestino(valor) {
+        const limpio = String(valor || '').trim();
+        if (!limpio) return null;
+
+        if (/^0x[0-9a-fA-F]{40}$/.test(limpio)) return limpio.toLowerCase();
+
+        if (limpio.toLowerCase().endsWith('.blast')) {
+            const respuesta = await fetch(`/api/resolve/${encodeURIComponent(limpio.toLowerCase())}`);
+            const datos = await respuesta.json();
+            return datos && datos.address ? String(datos.address).toLowerCase() : null;
+        }
+
+        return null;
+    }
+
+    function pintarImportes() {
+        const cantidad = Number($('cantidad').value) || 0;
+        const comision = cantidad * ESTADO.comision;
+
+        $('importe-vista').textContent = cantidad ? `${formato.format(cantidad)} BLAST` : '—';
+        $('comision').textContent = cantidad ? `${formato.format(comision)} BLAST` : '—';
+        $('total').textContent = cantidad ? `${formato.format(cantidad + comision)} BLAST` : '—';
+
+        $('pagar').disabled = !(ESTADO.cuenta && ESTADO.destino && cantidad > 0);
+    }
+
+    async function cargarSaldo() {
+        if (!ESTADO.cuenta) return;
+
+        const respuesta = await fetch(`/api/address/${ESTADO.cuenta}`);
+        const datos = await respuesta.json();
+        ESTADO.saldo = Number(datos.balance || 0);
+        $('saldo').textContent = `${formato.format(ESTADO.saldo)} BLAST`;
+    }
+
+    async function conectar() {
+        const proveedor = billetera();
+        if (!proveedor) {
+            estado($('estado-pago'), 'No hay wallet en este navegador. Abre este enlace en Brave, MetaMask o similar.', 'error');
+            return;
+        }
+
+        try {
+            const cuentas = await proveedor.request({ method: 'eth_requestAccounts' });
+            ESTADO.cuenta = cuentas[0];
+            $('cuenta').textContent = ESTADO.cuenta;
+            $('cuenta-caja').hidden = false;
+            $('conectar').hidden = true;
+
+            const red = await asegurarRed(proveedor);
+            estado($('estado-pago'), red === 'agregada'
+                ? 'BLAST Network añadida y seleccionada.'
+                : (red === 'cambiada' ? 'Cambiado a BLAST Network.' : ''), red === 'ya' ? '' : 'ok');
+
+            await cargarSaldo();
+            pintarImportes();
+        } catch (error) {
+            estado($('estado-pago'), error.message || 'No se pudo conectar la wallet.', 'error');
+        }
+    }
+
+    async function pagar() {
+        const proveedor = billetera();
+        const cantidad = Number($('cantidad').value) || 0;
+        if (!proveedor || !ESTADO.cuenta || !ESTADO.destino || cantidad <= 0) return;
+
+        $('pagar').disabled = true;
+        estado($('estado-pago'), 'Esperando firma…');
+
+        try {
+            await asegurarRed(proveedor);
+
+            const hash = await proveedor.request({
+                method: 'eth_sendTransaction',
+                params: [{
+                    from: ESTADO.cuenta,
+                    to: ESTADO.destino,
+                    value: '0x' + blastAWei(cantidad).toString(16)
+                }]
+            });
+
+            estado($('estado-pago'), `Enviado ${hash.slice(0, 12)}… esperando el bloque.`);
+
+            const recibo = await esperarRecibo(hash);
+            if (recibo && recibo.blockNumber) {
+                estado($('estado-pago'), `Pago confirmado en el bloque ${parseInt(recibo.blockNumber, 16)}.`, 'ok');
+            } else {
+                estado($('estado-pago'), 'Firmado y en la cola. Entra en el siguiente bloque del nodo.');
+            }
+
+            await cargarSaldo();
+        } catch (error) {
+            estado($('estado-pago'), error.message || 'No se pudo pagar.', 'error');
+            $('pagar').disabled = false;
+            return;
+        }
+
+        $('pagar').disabled = false;
+        pintarImportes();
+    }
+
+    async function esperarRecibo(hash) {
+        for (let intento = 0; intento < 30; intento++) {
+            const recibo = await rpc('eth_getTransactionReceipt', [hash]).catch(() => null);
+            if (recibo) return recibo;
+            await new Promise((listo) => setTimeout(listo, 2000));
+        }
+        return null;
+    }
+
+    async function arrancar() {
+        const parametros = new URLSearchParams(window.location.search);
+
+        ESTADO.destino = await resolverDestino(parametros.get('to'));
+
+        if (!ESTADO.destino) {
+            $('destino').textContent = 'El enlace no trae un destino válido.';
+            $('destino-info').textContent = 'Pide un enlace nuevo con ?to=dirección o ?to=dominio.blast';
+            $('pagar').disabled = true;
+        } else {
+            $('destino').textContent = ESTADO.destino;
+
+            // Solo se repite el enlace cuando era un dominio: si era la dirección,
+            // repetirla con otro formato solo confunde.
+            const enlace = String(parametros.get('to') || '');
+            $('destino-info').textContent = enlace.toLowerCase().endsWith('.blast') ? `Enlace: ${enlace}` : '';
+        }
+
+        const cantidad = parametros.get('amount');
+        if (cantidad) $('cantidad').value = String(Number(cantidad) || '');
+
+        const concepto = parametros.get('concepto');
+        if (concepto) {
+            $('concepto').hidden = false;
+            $('concepto').textContent = `Concepto: ${concepto.slice(0, 120)}`;
+        }
+
+        try {
+            const config = await fetch('/api/config').then((r) => r.json());
+            if (config && typeof config.feeRate === 'number') ESTADO.comision = config.feeRate;
+        } catch (error) {
+            /* sin configuración se queda el 1 % por defecto */
+        }
+
+        pintarImportes();
+
+        const proveedor = billetera();
+        if (proveedor) {
+            const cuentas = await proveedor.request({ method: 'eth_accounts' }).catch(() => []);
+            if (cuentas && cuentas.length) {
+                ESTADO.cuenta = cuentas[0];
+                $('cuenta').textContent = ESTADO.cuenta;
+                $('cuenta-caja').hidden = false;
+                $('conectar').hidden = true;
+                await cargarSaldo().catch(() => {});
+                pintarImportes();
+            }
+        }
+    }
+
+    $('cantidad').addEventListener('input', pintarImportes);
+    $('conectar').addEventListener('click', conectar);
+    $('pagar').addEventListener('click', pagar);
+    $('cambiar-red').addEventListener('click', async () => {
+        const proveedor = billetera();
+        if (!proveedor) {
+            estado($('estado-pago'), 'No hay wallet en este navegador.', 'error');
+            return;
+        }
+        try {
+            const red = await asegurarRed(proveedor);
+            estado($('estado-pago'), red === 'ya' ? 'Ya estás en BLAST Network.' : 'Red lista para firmar.', 'ok');
+        } catch (error) {
+            estado($('estado-pago'), error.message || 'La wallet no cambió de red.', 'error');
+        }
+    });
+
+    arrancar();
+</script>
+</body>
+</html>

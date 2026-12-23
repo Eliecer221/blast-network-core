@@ -202,6 +202,15 @@ npm run wallet            # CLI de wallet
 - `verify-contract.js` compila `BLASTToken.sol` con solc y compara constantes con
   `TOKENOMICS`; el contrato también recorta `blockReward()` con `MAX_SUPPLY`.
 
+
+## Enlace de pago (`/pagar`)
+
+`/pagar?to=<0x…|dominio.blast>&amount=<n>&concepto=<texto>` sirve la página
+`src/app/public/pagar.html`. Resuelve el destino con `/api/resolve/`, cambia la
+cadena antes de firmar y solo entonces pide `eth_sendTransaction` con
+`value = amount` (el destino recibe la cantidad íntegra; la comisión del 1 % se
+cobra aparte al pagador). La app genera el enlace con el botón "Copiar enlace de
+cobro" de la pantalla Recibir.
 ## Modo retiro (`/retirar`)
 
 La wallet se pone en la red 8888 al conectar: `wallet_switchEthereumChain` y, si la
