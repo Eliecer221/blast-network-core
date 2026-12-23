@@ -100,7 +100,9 @@ jitter (20 %) para que dos nodos no acuñen siempre a la vez. Si coinciden, el
 bloque competidor fuerza la comparación de cadenas y desempata el hash más bajo
 (`esMejorCadena`), así que la red converge sola; el que va por detrás deja de
 acuñar (`hayCadenaMejor`) hasta adoptar la cadena del otro. Ojo: el reward es por bloque, así que dos
-mineros a 5 s duplican la emisión; el segundo conviene a `--interval 10`.
+mineros a 5 s duplican la emisión. Con dos mineros se pone el público a
+`MINING_INTERVAL=10` y el segundo a `--interval 10`: la red sigue a un bloque
+cada 5 s y el reward se reparte entre las dos direcciones.
 ## Descubrimiento de peers
 
 - `hello` y `hello_ack` anuncian `listenPort`. Sin ese dato el puerto que se ve

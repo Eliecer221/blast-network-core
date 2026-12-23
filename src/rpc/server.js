@@ -71,10 +71,14 @@ if (p2p) {
     }
 }
 
+// Con más de un minero en la red conviene bajar el ritmo de cada uno: el
+// reward es por bloque y dos nodos a 5 s duplicarían la emisión.
+const MINING_INTERVAL = Math.max(1, Number(process.env.MINING_INTERVAL) || BLOCK_TIME);
+
 const mining = createMining({
     blockchain,
     miner: minerAddress,
-    blockTime: BLOCK_TIME,
+    blockTime: MINING_INTERVAL,
     onBlock: (block) => {
         saveChain();
         if (p2p) p2p.announceBlock(block);
@@ -84,7 +88,7 @@ const mining = createMining({
 });
 
 if (AUTO_MINE) {
-    console.log(`Auto-minado activo: reward a ${minerAddress} cada ${BLOCK_TIME} s`);
+    console.log(`Auto-minado activo: reward a ${minerAddress} cada ${MINING_INTERVAL} s`);
 }
 
 // Índice hash → bloque, para recibos y consultas por hash de transacción.
