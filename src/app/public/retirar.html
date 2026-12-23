@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Retirar BLAST · blastnetwork</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <style>
+    :root {
+      --accent: #0037B0;
+      --accent-soft: #E6EDFB;
+      --tinta: #101828;
+      --tenue: #5B6478;
+      --borde: #DCE1EA;
+      --fondo: #F5F7FA;
+      --alerta: #8A4B00;
+      --alerta-fondo: #FFF4E5;
+      --ok: #0B6B3A;
+      --error: #B42318;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 16px 48px;
+      background: var(--fondo);
+      color: var(--tinta);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+    }
+    .envoltorio { max-width: 560px; margin: 0 auto; }
+    header.barra { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+    .marca { display: flex; align-items: center; gap: 10px; }
+    .logo {
+      width: 36px; height: 36px; border-radius: 50%;
+      background: var(--accent); color: #fff; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+    }
+    h1 { font-size: 18px; margin: 0; }
+    .sub { font-size: 12px; color: var(--tenue); margin: 0; }
+    a.volver { font-size: 13px; color: var(--accent); text-decoration: none; }
+    a.volver:hover { text-decoration: underline; }
+    .aviso {
+      background: var(--alerta-fondo); color: var(--alerta);
+      border: 1px solid #F3D9B0; border-radius: 10px;
+      padding: 10px 12px; font-size: 13px; margin-bottom: 16px;
+    }
+    .tarjeta {
+      background: #fff; border: 1px solid var(--borde); border-radius: 12px;
+      padding: 16px; margin-bottom: 14px;
+    }
+    .tarjeta h2 { font-size: 14px; margin: 0 0 10px; }
+    .tarjeta p.nota { font-size: 12px; color: var(--tenue); margin: 0 0 12px; }
+    label { display: block; font-size: 12px; color: var(--tenue); margin: 10px 0 4px; }
+    input {
+      width: 100%; padding: 10px 12px; font-size: 14px; font-family: ui-monospace, monospace;
+      border: 1px solid var(--borde); border-radius: 8px; background: #fff; color: var(--tinta);
+    }
+    input:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+    .fila { display: flex; gap: 8px; align-items: flex-end; }
+    .fila > div { flex: 1; }
+    button {
+      font: inherit; font-size: 14px; border-radius: 8px; border: 1px solid transparent;
+      padding: 10px 14px; cursor: pointer;
+    }
+    button.principal { background: var(--accent); color: #fff; width: 100%; margin-top: 14px; }
+    button.principal:disabled { background: #9AA6C2; cursor: not-allowed; }
+    button.secundario { background: var(--accent-soft); color: var(--accent); border-color: #C7D6F4; }
+    .datos { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 6px 0; }
+    .datos + .datos { border-top: 1px dashed var(--borde); }
+    .datos span:last-child { font-family: ui-monospace, monospace; }
+    .destacado { font-weight: 600; color: var(--accent); }
+    .cuenta { font-family: ui-monospace, monospace; font-size: 13px; word-break: break-all; }
+    .estado { font-size: 13px; margin-top: 12px; min-height: 20px; }
+    .estado.ok { color: var(--ok); }
+    .estado.error { color: var(--error); }
+    ul.retiros { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+    ul.retiros li { padding: 8px 0; border-top: 1px solid var(--borde); display: flex; justify-content: space-between; gap: 10px; }
+    ul.retiros li:first-child { border-top: 0; }
+    ul.retiros a { color: var(--accent); text-decoration: none; word-break: break-all; }
+    footer { font-size: 12px; color: var(--tenue); text-align: center; margin-top: 18px; }
+  </style>
+</head>
+<body>
+  <div class="envoltorio">
+    <header class="barra">
+      <div class="marca">
+        <div class="logo">B</div>
+        <div>
+          <h1>Modo retiro</h1>
+          <p class="sub">Solo red BLAST · chainId 8888</p>
+        </div>
+      </div>
+      <a class="volver" href="/">Volver a la app</a>
+    </header>
+
+    <p class="aviso">
+      Mueve BLAST a otra dirección BLAST. No convierte a euros, USDT ni MATIC: la red no tiene exchange, DEX ni puente.
+    </p>
+
+    <section class="tarjeta">
+      <h2>1 · Tu cuenta</h2>
+      <p class="nota">Firma con la wallet que tiene los BLAST. La clave nunca sale de tu wallet.</p>
+      <button id="conectar" class="secundario">Conectar wallet</button>
+      <div id="cuenta-caja" hidden>
+        <p class="cuenta" id="cuenta">—</p>
+        <div class="datos"><span>Disponible</span><span id="saldo">—</span></div>
+      </div>
+      <p class="estado" id="estado-cuenta"></p>
+    </section>
+
+    <section class="tarjeta">
+      <h2>2 · Destino y cantidad</h2>
+      <label for="destino">Dirección de destino o dominio .blast</label>
+      <input id="destino" placeholder="0x… o tunombre.blast" autocomplete="off" spellcheck="false">
+      <p class="sub" id="destino-info"></p>
+
+      <div class="fila">
+        <div>
+          <label for="cantidad">Cantidad (BLAST)</label>
+          <input id="cantidad" placeholder="0.0" inputmode="decimal" autocomplete="off">
+        </div>
+        <button id="todo" class="secundario" type="button">Todo</button>
+      </div>
+
+      <div style="margin-top:14px">
+        <div class="datos"><span>Comisión de red</span><span id="comision">—</span></div>
+        <div class="datos"><span>Se descuenta de tu cuenta</span><span id="total">—</span></div>
+        <div class="datos"><span class="destacado">Recibe el destino</span><span class="destacado" id="recibe">—</span></div>
+      </div>
+
+      <button id="retirar" class="principal" disabled>Retirar</button>
+      <p class="estado" id="estado-retiro"></p>
+    </section>
+
+    <section class="tarjeta">
+      <h2>Retiros de este navegador</h2>
+      <p class="nota">Solo se guardan aquí, para que puedas seguir el rastro.</p>
+      <ul class="retiros" id="historial"><li>Sin retiros todavía.</li></ul>
+    </section>
+
+    <footer>
+      La comisión del 1 % se cobra aparte: para retirar 1.000 necesitas 1.010.
+    </footer>
+  </div>
+
+  <script>
+    const ESTADO = { cuenta: null, saldo: 0, cotizacion: null, destinoResuelto: null };
+    const HISTORIAL = 'blast:retiros';
+    const formato = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 6 });
+
+    const $ = (id) => document.getElementById(id);
+    const billetera = () => (typeof window.ethereum !== 'undefined' ? window.ethereum : null);
+
+    function blastAWei(cantidad) {
+        const [entero, fraccion = ''] = String(cantidad).split('.');
+        const decimales = (fraccion + '0'.repeat(18)).slice(0, 18);
+        return BigInt(entero || '0') * 10n ** 18n + BigInt(decimales || '0');
+    }
+
+    function estado(elemento, texto, tipo = '') {
+        elemento.textContent = texto;
+        elemento.className = `estado ${tipo}`.trim();
+    }
+
+    async function rpc(method, params) {
+        const respuesta = await fetch('/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+        });
+        const datos = await respuesta.json();
+        if (datos.error) throw new Error(datos.error.message);
+        return datos.result;
+    }
+
+    async function conectar() {
+        const proveedor = billetera();
+        if (!proveedor) {
+            estado($('estado-cuenta'), 'No hay wallet en este navegador. Abre la página en Brave, MetaMask o similar.', 'error');
+            return;
+        }
+        try {
+            const cuentas = await proveedor.request({ method: 'eth_requestAccounts' });
+            ESTADO.cuenta = cuentas[0];
+            $('cuenta').textContent = ESTADO.cuenta;
+            $('cuenta-caja').hidden = false;
+            $('conectar').hidden = true;
+            await cargarSaldo();
+        } catch (error) {
+            estado($('estado-cuenta'), error.message || 'No se pudo conectar la wallet.', 'error');
+        }
+    }
+
+    async function cargarSaldo() {
+        if (!ESTADO.cuenta) return;
+        const respuesta = await fetch(`/api/address/${ESTADO.cuenta}`);
+        const datos = await respuesta.json();
+        ESTADO.saldo = Number(datos.balance || 0);
+        $('saldo').textContent = `${formato.format(ESTADO.saldo)} BLAST`;
+        cotizar();
+    }
+
+    async function resolverDestino() {
+        const valor = $('destino').value.trim();
+        ESTADO.destinoResuelto = /^0x[0-9a-fA-F]{40}$/.test(valor) ? valor : null;
+        $('destino-info').textContent = '';
+
+        if (!valor.endsWith('.blast')) return;
+
+        try {
+            const respuesta = await fetch(`/api/resolve/${encodeURIComponent(valor.toLowerCase())}`);
+            const datos = await respuesta.json();
+            if (datos.address) {
+                ESTADO.destinoResuelto = datos.address;
+                $('destino-info').textContent = `Se envía a ${datos.address}`;
+            } else {
+                ESTADO.destinoResuelto = null;
+                $('destino-info').textContent = 'Ese dominio no está registrado.';
+            }
+        } catch (error) {
+            ESTADO.destinoResuelto = null;
+        }
+    }
+
+    async function cotizar() {
+        const cantidad = $('cantidad').value.trim();
+        ESTADO.cotizacion = null;
+        $('retirar').disabled = true;
+
+        if (!ESTADO.cuenta) return;
+
+        if ($('destino').value.trim() && !ESTADO.destinoResuelto) {
+            ['comision', 'total', 'recibe'].forEach((id) => { $(id).textContent = '—'; });
+            const mensaje = $('destino').value.trim().endsWith('.blast')
+                ? 'Ese dominio no está registrado.'
+                : 'La dirección de destino no es válida.';
+            estado($('estado-retiro'), mensaje, 'error');
+            return;
+        }
+
+        if (!cantidad || !ESTADO.destinoResuelto) {
+            ['comision', 'total', 'recibe'].forEach((id) => { $(id).textContent = '—'; });
+            if ($('estado-retiro').classList.contains('error')) estado($('estado-retiro'), '');
+            return;
+        }
+
+        const respuesta = await fetch('/api/withdraw/quote', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ address: ESTADO.cuenta, destino: ESTADO.destinoResuelto, cantidad })
+        });
+        const datos = await respuesta.json();
+        ESTADO.cotizacion = datos;
+
+        $('comision').textContent = `${formato.format(datos.comision)} BLAST`;
+        $('total').textContent = `${formato.format(datos.total)} BLAST`;
+        $('recibe').textContent = `${formato.format(datos.cantidad)} BLAST`;
+        $('retirar').disabled = !datos.ok;
+
+        // Solo se borra un error de validación: el mensaje de un retiro enviado
+        // tiene que sobrevivir al recálculo que sigue a la confirmación.
+        if (!datos.ok) estado($('estado-retiro'), datos.errores[0], 'error');
+        else if ($('estado-retiro').classList.contains('error')) estado($('estado-retiro'), '');
+    }
+
+    async function retirar() {
+        const cotizacion = ESTADO.cotizacion;
+        if (!cotizacion || !cotizacion.ok || !ESTADO.cuenta) return;
+
+        const proveedor = billetera();
+        if (!proveedor) return;
+
+        $('retirar').disabled = true;
+        estado($('estado-retiro'), 'Esperando firma…');
+
+        try {
+            const hash = await proveedor.request({
+                method: 'eth_sendTransaction',
+                params: [{
+                    from: ESTADO.cuenta,
+                    to: ESTADO.destinoResuelto,
+                    value: '0x' + blastAWei(cotizacion.cantidad).toString(16)
+                }]
+            });
+
+            estado($('estado-retiro'), `Enviado ${hash.slice(0, 12)}… esperando el bloque.`);
+            anotarRetiro(hash, cotizacion);
+
+            const recibo = await esperarRecibo(hash);
+            if (recibo && recibo.blockNumber) {
+                estado($('estado-retiro'), `Confirmado en el bloque ${parseInt(recibo.blockNumber, 16)}.`, 'ok');
+            } else {
+                estado($('estado-retiro'), 'Firmado y en la cola. Entra en el siguiente bloque del nodo.');
+            }
+
+            await cargarSaldo();
+        } catch (error) {
+            estado($('estado-retiro'), error.message || 'No se pudo retirar.', 'error');
+            $('retirar').disabled = false;
+        }
+    }
+
+    async function esperarRecibo(hash) {
+        for (let intento = 0; intento < 30; intento++) {
+            const recibo = await rpc('eth_getTransactionReceipt', [hash]).catch(() => null);
+            if (recibo) return recibo;
+            await new Promise((listo) => setTimeout(listo, 2000));
+        }
+        return null;
+    }
+
+    function leerHistorial() {
+        try {
+            return JSON.parse(localStorage.getItem(HISTORIAL) || '[]');
+        } catch (error) {
+            return [];
+        }
+    }
+
+    function anotarRetiro(hash, cotizacion) {
+        const retiros = leerHistorial();
+        retiros.unshift({
+            hash,
+            destino: ESTADO.destinoResuelto,
+            cantidad: cotizacion.cantidad,
+            comision: cotizacion.comision,
+            fecha: new Date().toISOString()
+        });
+        localStorage.setItem(HISTORIAL, JSON.stringify(retiros.slice(0, 20)));
+        pintarHistorial();
+    }
+
+    function pintarHistorial() {
+        const retiros = leerHistorial();
+        const lista = $('historial');
+
+        if (!retiros.length) {
+            lista.innerHTML = '<li>Sin retiros todavía.</li>';
+            return;
+        }
+
+        lista.innerHTML = retiros.map((retiro) => {
+            const fecha = new Date(retiro.fecha).toLocaleString('es-ES');
+            return `<li>
+              <span>${formato.format(retiro.cantidad)} BLAST · ${fecha}</span>
+              <a href="/explorer/tx/${retiro.hash}" target="_blank" rel="noopener">${retiro.hash.slice(0, 10)}…</a>
+            </li>`;
+        }).join('');
+    }
+
+    $('conectar').addEventListener('click', conectar);
+    $('destino').addEventListener('input', async () => { await resolverDestino(); cotizar(); });
+    $('cantidad').addEventListener('input', cotizar);
+    $('todo').addEventListener('click', () => {
+        const maximo = ESTADO.cotizacion ? ESTADO.cotizacion.maximo : 0;
+        const disponible = ESTADO.saldo / 1.01;
+        $('cantidad').value = String(Math.floor((maximo || disponible) * 1e6) / 1e6);
+        cotizar();
+    });
+    $('retirar').addEventListener('click', retirar);
+
+    pintarHistorial();
+
+    if (billetera()) {
+        billetera().request({ method: 'eth_accounts' }).then((cuentas) => {
+            if (cuentas && cuentas.length) conectar();
+        }).catch(() => {});
+    }
+  </script>
+</body>
+</html>

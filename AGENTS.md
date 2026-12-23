@@ -116,6 +116,9 @@ npm run wallet            # CLI de wallet
   `SNAPSHOT_PUBLISH_MINUTES` con la API de Git, y también al recibir SIGTERM.
 - Las direcciones se guardan en minúsculas (`clave()` en `src/blockchain/index.js`).
   MetaMask manda checksum: sin normalizar, el mismo saldo aparece como dos cuentas.
+- El botón **Retirar todo** de la app (`app.js`) rellena el saldo completo, pero
+  el nodo cobra `cantidad + 1 %`: con el saldo íntegro la transferencia falla por
+  saldo insuficiente. El máximo real es `saldo / 1.01` (lo usa `/retirar`).
 
 ## Cartera de la app (estilo MetaMask)
 
@@ -193,3 +196,19 @@ npm run wallet            # CLI de wallet
   suministro final son 42 M exactos y el halving solo se verá si el ritmo baja.
 - `verify-contract.js` compila `BLASTToken.sol` con solc y compara constantes con
   `TOKENOMICS`; el contrato también recorta `blockReward()` con `MAX_SUPPLY`.
+
+## Modo retiro (`/retirar`)
+
+Página aparte, sin tocar la app, para mover BLAST a otra billetera:
+
+- `src/app/public/retirar.html`: HTML+JS autocontenido (sin Tailwind, sin build).
+  Conecta la billetera, resuelve dominios `.blast` con `/api/resolve/:name` y
+  firma con `eth_sendTransaction`; el historial vive en `localStorage`
+  (`blast:retiros`).
+- `GET /retirar` la sirve desde `src/rpc/server.js` **antes** de
+  `express.static`, con `Cache-Control: no-store`.
+- `POST /api/withdraw/quote` cotiza con `cotizarRetiro()` de
+  `src/app/withdraw.js`: comisión aparte, `maximo = saldo / (1 + feeRate)` y
+  errores de destino/cantidad. No escribe nada en la cadena.
+- La app principal tiene su propia pantalla `retirar` (`[data-screen]`); esta
+  página es el camino aislado y no la sustituye.

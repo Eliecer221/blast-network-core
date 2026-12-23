@@ -286,6 +286,13 @@ app.get('/', (req, res) => {
     });
 });
 
+// Modo retiro: página aparte, con su propio HTML, para sacar BLAST sin tocar
+// la app. Se sirve antes del estático para que la URL sea limpia.
+app.get('/retirar', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.sendFile(path.join(RUTA_PUBLICA, 'retirar.html'));
+});
+
 // Formato Prometheus: lo que necesita cualquier panel o alerta.
 // App unificada: se sirve desde el mismo nodo, así MetaMask y la interfaz
 // comparten origen y no hace falta configurar CORS ni un segundo servicio.

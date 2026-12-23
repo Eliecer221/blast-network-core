@@ -7,6 +7,7 @@ const QRCode = require('qrcode');
 const { renderPage } = require('./explorer');
 const { describeStorage } = require('../rpc/storage');
 const { isValidAddress, TOKENOMICS, CHAIN_ID } = require('../blockchain');
+const { cotizarRetiro } = require('./withdraw');
 const { DomainRegistry } = require('../domains/registry');
 const { verifyOwner, recoverSigner } = require('../domains/auth');
 const { createFaucet } = require('./faucet');
@@ -684,6 +685,21 @@ function createAppApi({ blockchain, mining }) {
 
         mining.alternar(cuerpo.activo);
         res.json(estadoMinado());
+    });
+
+    // Modo retiro: cotiza un envío sin tocar la cadena ni el estado del nodo.
+    // La página /retirar lo usa para mostrar comisión, total y máximo.
+    router.post('/withdraw/quote', (req, res) => {
+        const { address, destino, cantidad } = req.body || {};
+        const saldo = isValidAddress(address) ? blockchain.getBalance(address) : 0;
+
+        res.json(cotizarRetiro({
+            saldo,
+            cantidad,
+            feeRate: TOKENOMICS.feeRate,
+            destino,
+            origen: address
+        }));
     });
 
     router.get('/config', (req, res) => {
