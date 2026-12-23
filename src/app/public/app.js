@@ -1,10 +1,44 @@
 const CHAIN_ID = 8888;
 const CHAIN_ID_HEX = '0x' + CHAIN_ID.toString(16);
+const CUENTA_GUARDADA = 'blast:cuenta-manual';
 
 const state = {
     account: null,
-    status: null
+    status: null,
+    provider: null,
+    walletName: '',
+    manual: false
 };
+
+// Brave Wallet, MetaMask, Coinbase y compañía se anuncian en el mismo sitio.
+// Brave se prefiere porque también anuncia isMetaMask por compatibilidad.
+function detectarBilletera() {
+    const inyectada = window.ethereum;
+    if (!inyectada) return null;
+
+    const nombre = proveedor => {
+        if (proveedor.isBraveWallet) return 'Brave Wallet';
+        if (proveedor.isMetaMask) return 'MetaMask';
+        if (proveedor.isCoinbaseWallet) return 'Coinbase Wallet';
+        if (proveedor.isRabby) return 'Rabby';
+        if (proveedor.isTrust || proveedor.isTrustWallet) return 'Trust Wallet';
+        return 'la billetera del navegador';
+    };
+
+    const proveedores = Array.isArray(inyectada.providers) && inyectada.providers.length
+        ? inyectada.providers
+        : [inyectada];
+
+    const elegido = proveedores.find(proveedor => proveedor.isBraveWallet)
+        || proveedores.find(proveedor => proveedor.isMetaMask)
+        || proveedores[0];
+
+    return { provider: elegido, nombre: nombre(elegido) };
+}
+
+function billetera() {
+    return state.provider || (detectarBilletera() || {}).provider || window.ethereum;
+}
 
 async function api(path) {
     const response = await fetch(path, { headers: { Accept: 'application/json' } });
@@ -94,8 +128,13 @@ function abrirPantalla(nombre) {
 // El atrás del móvil, un enlace con #pantalla o una URL editada a mano.
 function pantallaDesdeHash() {
     const nombre = window.location.hash.replace('#', '');
+    const pestanas = { inicio: 'resumen', resumen: 'resumen', cartera: 'wallet', wallet: 'wallet', actividad: 'actividad', red: 'red' };
 
-    if (nombre && document.querySelector(`[data-screen="${nombre}"]`)) {
+    if (pestanas[nombre]) {
+        cerrarPantallas();
+        showView(pestanas[nombre]);
+    } else if (nombre && document.querySelector(`[data-screen="${nombre}"]`)) {
+        showView('wallet');
         mostrarPantalla(nombre);
     } else {
         cerrarPantallas();
@@ -269,7 +308,9 @@ function renderEarnings(datos) {
     setText('earnings-received', `${formatBlast(datos.received)} BLAST`);
     setText('earnings-faucet', `${formatBlast(datos.faucet)} BLAST`);
     setText('withdraw-available', `${formatBlast(disponible)} BLAST`);
-    setText('withdraw-earnings', `Ganancias acumuladas: ${formatBlast(total)} BLAST`);
+    setText('withdraw-earnings', state.manual
+        ? 'Cuenta de consulta: conecta la billetera para retirar.'
+        : `Ganancias acumuladas: ${formatBlast(total)} BLAST`);
 }
 
 function prepararRecibir() {
@@ -281,7 +322,7 @@ function prepararRecibir() {
     const acciones = document.getElementById('receive-actions');
 
     if (!state.account) {
-        setText('receive-address', 'Conecta MetaMask para ver tu dirección.');
+        setText('receive-address', 'Conecta la billetera o pega una dirección para ver el QR.');
         caja.hidden = true;
         acciones.hidden = true;
         return;
@@ -304,9 +345,9 @@ function renderSinCuenta() {
     setText('wallet-earnings', '—');
     setText('wallet-earnings-detail', 'Conecta tu billetera para ver tus ganancias.');
     setText('earnings-total', '—');
-    setText('earnings-available', 'Conecta MetaMask para ver tus ganancias.');
+    setText('earnings-available', 'Conecta la billetera o pega una dirección para ver las ganancias.');
     setText('withdraw-available', '—');
-    setText('withdraw-earnings', 'Conecta MetaMask para retirar.');
+    setText('withdraw-earnings', 'Conecta la billetera para retirar.');
 }
 
 function metamaskDeepLink() {
@@ -339,35 +380,44 @@ function avisar(texto) {
 }
 
 async function connectWallet() {
-    if (!window.ethereum) {
-        avisar('Abre esta app dentro de MetaMask para conectar.');
+    const detectada = detectarBilletera();
+
+    if (!detectada) {
+        avisar('No hay billetera en este navegador. Pega tu dirección para consultar.');
         showWalletHelp();
         return;
     }
 
     let accounts;
     try {
-        accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+        accounts = await detectada.provider.request({ method: 'eth_requestAccounts' });
     } catch (error) {
         avisar(error && error.code === 4001
-            ? 'Cancelaste la conexión en MetaMask.'
-            : 'MetaMask no completó la conexión. Inténtalo otra vez.');
+            ? `Cancelaste la conexión en ${detectada.nombre}.`
+            : `${detectada.nombre} no completó la conexión. Inténtalo otra vez.`);
         return;
     }
 
+    state.provider = detectada.provider;
+    state.walletName = detectada.nombre;
+    state.manual = false;
     state.account = accounts[0];
+    localStorage.removeItem(CUENTA_GUARDADA);
     document.getElementById('wallet-help').hidden = true;
+    document.getElementById('manual-form').hidden = true;
+    setText('btn-connect', `${detectada.nombre} conectada`);
+    setText('btn-manual-toggle', 'Usar una dirección sin conectar');
     repintarPantallaVisible();
 
-    const chainId = await window.ethereum.request({ method: 'eth_chainId' });
+    const chainId = await detectada.provider.request({ method: 'eth_chainId' });
     if (chainId !== CHAIN_ID_HEX) {
         try {
-            await window.ethereum.request({
+            await detectada.provider.request({
                 method: 'wallet_switchEthereumChain',
                 params: [{ chainId: CHAIN_ID_HEX }]
             });
         } catch (error) {
-            await window.ethereum.request({
+            await detectada.provider.request({
                 method: 'wallet_addEthereumChain',
                 params: [{
                     chainId: CHAIN_ID_HEX,
@@ -380,9 +430,37 @@ async function connectWallet() {
         }
     }
 
-    setText('btn-connect', 'Wallet conectada');
     await refreshAccount();
     loadDomains();
+}
+
+// Consultar una cuenta sin billetera: la dirección se copia de MetaMask o Brave
+// y se pega aquí. Sirve para ver saldo, ganancias y movimientos.
+async function usarDireccionManual(address, aviso = true) {
+    const limpia = String(address || '').trim();
+
+    if (!/^0x[0-9a-fA-F]{40}$/.test(limpia)) {
+        avisar('Esa dirección no es válida. Debe empezar por 0x y tener 42 caracteres.');
+        return false;
+    }
+
+    state.provider = null;
+    state.walletName = '';
+    state.manual = true;
+    state.account = limpia.toLowerCase();
+    localStorage.setItem(CUENTA_GUARDADA, state.account);
+
+    document.getElementById('wallet-help').hidden = true;
+    setText('btn-connect', 'Conectar billetera');
+    setText('btn-manual-toggle', 'Cambiar de dirección');
+    setText('manual-address', '');
+    document.getElementById('manual-form').hidden = true;
+
+    await refreshAccount();
+    loadDomains();
+    repintarPantallaVisible();
+    if (aviso) avisar('Cuenta añadida para consultar.');
+    return true;
 }
 
 function domainMessage({ action, name, owner, extra }) {
@@ -404,12 +482,15 @@ function utf8Hex(text) {
 }
 
 async function signDomain(action, name, extra) {
-    if (!window.ethereum || !state.account) {
-        throw new Error('Conecta MetaMask primero.');
+    if (state.manual) {
+        throw new Error('Esta cuenta es solo de consulta: conecta la billetera para firmar.');
+    }
+    if (!state.account || !billetera()) {
+        throw new Error('Conecta tu billetera primero.');
     }
 
     const message = domainMessage({ action, name, owner: state.account, extra });
-    return window.ethereum.request({
+    return billetera().request({
         method: 'personal_sign',
         params: [utf8Hex(message), state.account]
     });
@@ -424,7 +505,7 @@ async function requestFaucet() {
     out.hidden = false;
 
     if (!state.account) {
-        out.textContent = 'Conecta MetaMask primero: el faucet envía a tu dirección.';
+        out.textContent = 'Añade una cuenta primero: el faucet envía a tu dirección.';
         return;
     }
 
@@ -485,7 +566,7 @@ async function registerDomain() {
     const out = document.getElementById('domain-result');
 
     try {
-        out.textContent = 'Firma en MetaMask para registrar…';
+        out.textContent = 'Firma en la billetera para registrar…';
         const signature = await signDomain('registrar', name);
         const response = await fetch('/api/domains/register', {
             method: 'POST',
@@ -518,7 +599,7 @@ async function transferDomain() {
     }
 
     try {
-        out.textContent = 'Firma en MetaMask para transferir…';
+        out.textContent = 'Firma en la billetera para transferir…';
         const signature = await signDomain('transferir', name, to.toLowerCase());
         const response = await fetch('/api/domains/transfer', {
             method: 'POST',
@@ -564,8 +645,12 @@ function actualizarComision() {
 }
 
 async function enviarBlast({ to, amount, status }) {
-    if (!state.account || !window.ethereum) {
-        status.textContent = 'Conecta MetaMask primero.';
+    if (state.manual) {
+        status.textContent = 'Esta cuenta es solo de consulta. Conecta Brave Wallet o MetaMask para firmar.';
+        return false;
+    }
+    if (!state.account || !billetera()) {
+        status.textContent = 'Conecta tu billetera primero.';
         return false;
     }
     if (!/^0x[0-9a-fA-F]{40}$/.test(to)) {
@@ -581,7 +666,7 @@ async function enviarBlast({ to, amount, status }) {
         status.textContent = 'Esperando firma…';
         const value = '0x' + blastToWei(amount).toString(16);
 
-        const hash = await window.ethereum.request({
+        const hash = await billetera().request({
             method: 'eth_sendTransaction',
             params: [{ from: state.account, to, value }]
         });
@@ -775,6 +860,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('hub-search-form').addEventListener('submit', runSearch);
     document.getElementById('btn-connect').addEventListener('click', connectWallet);
+
+    document.getElementById('manual-form').addEventListener('submit', async event => {
+        event.preventDefault();
+        await usarDireccionManual(document.getElementById('manual-address').value);
+    });
+
+    document.getElementById('btn-manual-toggle').addEventListener('click', () => {
+        const formulario = document.getElementById('manual-form');
+        formulario.hidden = !formulario.hidden;
+        if (formulario.hidden) return;
+
+        const campo = document.getElementById('manual-address');
+        if (state.manual && state.account) campo.value = state.account;
+        campo.focus();
+    });
     document.getElementById('send-form').addEventListener('submit', sendTransaction);
     document.getElementById('btn-faucet').addEventListener('click', requestFaucet);
     document.getElementById('domain-check').addEventListener('click', checkDomain);
@@ -837,23 +937,25 @@ document.addEventListener('DOMContentLoaded', () => {
         setText('net-client', `BLAST/1.0.0 · fee ${(config.feeRate * 100).toFixed(0)}%`);
     });
 
-    // Enlace directo a una pantalla (#retirar, #ganancias…) al abrir la app.
-    const inicial = window.location.hash.replace('#', '');
-    if (document.querySelector(`[data-screen="${inicial}"]`)) {
-        showView('wallet');
-        mostrarPantalla(inicial);
-    }
+    pantallaDesdeHash();
 
     loadDomains();
     renderSinCuenta();
     refresh();
     setInterval(refresh, 5000);
 
-    if (window.ethereum) {
-        window.ethereum.request({ method: 'eth_accounts' }).then(accounts => {
+    const guardada = localStorage.getItem(CUENTA_GUARDADA);
+    const detectada = detectarBilletera();
+
+    if (guardada) {
+        usarDireccionManual(guardada, false);
+    } else if (detectada) {
+        detectada.provider.request({ method: 'eth_accounts' }).then(accounts => {
             if (accounts.length) {
+                state.provider = detectada.provider;
+                state.walletName = detectada.nombre;
                 state.account = accounts[0];
-                setText('btn-connect', 'Wallet conectada');
+                setText('btn-connect', `${detectada.nombre} conectada`);
                 refreshAccount();
                 repintarPantallaVisible();
             }

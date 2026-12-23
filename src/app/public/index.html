@@ -387,20 +387,42 @@
 
         <button type="button" id="btn-connect" class="w-full py-2.5 rounded-md bg-light-primary text-light-on-primary font-body text-label-lg flex items-center justify-center gap-2">
           <span class="material-symbols-outlined text-[18px]" aria-hidden="true">account_balance_wallet</span>
-          Conectar con MetaMask
+          Conectar billetera
         </button>
+
+        <button type="button" id="btn-manual-toggle" class="w-full py-2.5 rounded-md border border-light-primary text-light-primary font-body text-label-lg">
+          Usar una dirección sin conectar
+        </button>
+
+        <form id="manual-form" novalidate hidden class="bg-light-surface-container-low border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-2">
+          <label for="manual-address" class="font-body text-body-sm text-light-on-surface-variant">
+            Pega la dirección que copiaste de MetaMask o Brave Wallet
+          </label>
+          <input id="manual-address" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0xb8AE095350e8B141204b4bD61894be08EFed54fc" class="w-full px-3 py-2.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-mono text-mono-sm text-light-on-surface">
+          <button type="submit" class="w-full py-2.5 rounded-md bg-light-primary text-light-on-primary font-body text-label-lg">
+            Consultar esta cuenta
+          </button>
+          <p class="font-body text-body-sm text-light-on-surface-variant">
+            Solo consulta: saldo, ganancias y movimientos. Para enviar, retirar o firmar dominios hay que conectar la billetera.
+          </p>
+        </form>
 
         <div id="wallet-help" hidden class="bg-light-surface-container-low border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-2">
           <p class="font-body text-body-md text-light-on-surface">
-            Sin billetera en este navegador. En el móvil abre esta app dentro de MetaMask: allí sí aparece la ventana para confirmar la conexión.
+            No se detectó ninguna billetera en este navegador. Instala Brave Wallet o MetaMask, o pega tu dirección arriba para consultar la cuenta.
           </p>
           <a id="wallet-deeplink" href="#" class="w-full py-2.5 rounded-md bg-light-primary text-light-on-primary font-body text-label-lg flex items-center justify-center gap-2">
             <span class="material-symbols-outlined text-[18px]" aria-hidden="true">open_in_new</span>
             Abrir esta app en MetaMask
           </a>
-          <a href="https://metamask.io/download/" target="_blank" rel="noopener" class="text-center font-body text-label-lg text-light-primary underline">
-            Instalar MetaMask
-          </a>
+          <div class="grid grid-cols-2 gap-2">
+            <a href="https://brave.com/wallet/" target="_blank" rel="noopener" class="text-center font-body text-label-lg text-light-primary underline">
+              Instalar Brave Wallet
+            </a>
+            <a href="https://metamask.io/download/" target="_blank" rel="noopener" class="text-center font-body text-label-lg text-light-primary underline">
+              Instalar MetaMask
+            </a>
+          </div>
           <dl class="grid grid-cols-2 gap-x-3 gap-y-1 pt-2 border-t border-light-outline-variant">
             <dt class="font-body text-body-sm text-light-on-surface-variant">Red</dt>
             <dd class="font-body text-body-sm text-light-on-surface">BLAST Network</dd>
@@ -503,7 +525,7 @@
           <button type="button" data-close-screen class="material-symbols-outlined text-[20px] text-light-on-surface" aria-label="Volver">arrow_back</button>
           <h2 class="font-headline text-title-md text-light-on-surface flex-1">Enviar BLAST</h2>
         </header>
-        <form id="send-form" class="flex-1 px-gutter-md py-gutter-md flex flex-col gap-gutter-md">
+        <form id="send-form" novalidate class="flex-1 px-gutter-md py-gutter-md flex flex-col gap-gutter-md">
           <label class="flex flex-col gap-1">
             <span class="font-body text-body-sm text-light-on-surface-variant">Destino</span>
             <input id="send-to" required placeholder="0x… o nombre.blast" class="bg-light-surface-container-low border border-light-outline-variant rounded text-light-on-surface font-mono text-mono-sm px-3 py-2.5 focus:border-light-primary focus:ring-0">
@@ -554,7 +576,7 @@
           <button type="button" data-close-screen class="material-symbols-outlined text-[20px] text-light-on-surface" aria-label="Volver">arrow_back</button>
           <h2 class="font-headline text-title-md text-light-on-surface flex-1">Retirar</h2>
         </header>
-        <form id="withdraw-form" class="flex-1 px-gutter-md py-gutter-md flex flex-col gap-gutter-md">
+        <form id="withdraw-form" novalidate class="flex-1 px-gutter-md py-gutter-md flex flex-col gap-gutter-md">
           <article class="bg-light-surface-container-low border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-1">
             <span class="font-body text-body-sm text-light-on-surface-variant">Disponible para retirar</span>
             <p id="withdraw-available" class="font-headline text-title-lg text-light-on-surface tabular-nums">—</p>
