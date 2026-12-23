@@ -442,3 +442,56 @@ describe('entrada de un nodo nuevo a una red podada', () => {
         })).toBe(false);
     });
 });
+
+describe('dos mineros a la vez', () => {
+    test('convergen en la misma rama cuando acuñan el mismo bloque a la vez', async () => {
+        const a = await makeNode();
+        const b = await makeNode();
+
+        a.connect('127.0.0.1', b.port);
+        expect(await waitFor(() => {
+            const listos = (nodo) => nodo.peers.size === 1 && [...nodo.peers].every(peer => peer.ready);
+            return listos(a) && listos(b);
+        })).toBe(true);
+
+        a.miner = '0x' + '88'.repeat(20);
+        b.miner = '0x' + '99'.repeat(20);
+
+        // Cada uno mina sin haber visto el bloque del otro: misma altura, hash distinto.
+        const deA = a.mineOnce();
+        const deB = b.mineOnce();
+        expect(deA.index).toBe(deB.index);
+        expect(deA.hash).not.toBe(deB.hash);
+
+        a.announceBlock(deA);
+        b.announceBlock(deB);
+
+        expect(await waitFor(() => a.chain.getLatestBlock().hash === b.chain.getLatestBlock().hash, 8000)).toBe(true);
+        expect(a.chain.getHeight()).toBe(b.chain.getHeight());
+    });
+
+    test('no acuña mientras un peer anuncia más trabajo', async () => {
+        const a = await makeNode();
+        a.miner = '0x' + 'aa'.repeat(20);
+
+        a.peers.add({ ready: true, work: 1_000_000n, send() {}, close() {} });
+
+        expect(a.hayCadenaMejor()).toBe(true);
+        expect(a.mineOnce()).toBeNull();
+        expect(a.chain.getHeight()).toBe(0);
+    });
+
+    test('vuelve a minar cuando ya está al día', async () => {
+        const a = await makeNode();
+        a.miner = '0x' + 'aa'.repeat(20);
+
+        const peer = { ready: true, work: 1_000_000n, send() {}, close() {} };
+        a.peers.add(peer);
+        expect(a.mineOnce()).toBeNull();
+
+        peer.work = 0n;
+        expect(a.hayCadenaMejor()).toBe(false);
+        expect(a.mineOnce()).not.toBeNull();
+        expect(a.chain.getHeight()).toBe(1);
+    });
+});

@@ -79,6 +79,7 @@ const mining = createMining({
         saveChain();
         if (p2p) p2p.announceBlock(block);
     },
+    puedeMinar: () => !p2p || !p2p.hayCadenaMejor(),
     activo: AUTO_MINE
 });
 

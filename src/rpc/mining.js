@@ -2,12 +2,22 @@ const { BLOCK_TIME } = require('../blockchain');
 
 // Enciende y apaga el minero del nodo. El reward siempre va a la dirección
 // configurada: la app solo puede pausar o reanudar, nunca redirigir el pago.
-function createMining({ blockchain, miner, blockTime = BLOCK_TIME, onBlock = () => {}, activo = false }) {
+function createMining({
+    blockchain,
+    miner,
+    blockTime = BLOCK_TIME,
+    onBlock = () => {},
+    activo = false,
+    puedeMinar = () => true,
+    jitter = 0.2
+}) {
     let timer = null;
     let ultimoBloqueAt = null;
     let bloquesMinados = 0;
 
     function minar() {
+        if (!puedeMinar()) return null;
+
         try {
             const block = blockchain.minePendingTransactions(miner);
             ultimoBloqueAt = Date.now();
@@ -20,15 +30,31 @@ function createMining({ blockchain, miner, blockTime = BLOCK_TIME, onBlock = () 
         }
     }
 
+    // El bloque se acuña al instante, así que dos mineros con el mismo
+    // intervalo chocarían siempre: un poco de ruido los reparte.
+    function espera() {
+        const base = blockTime * 1000;
+        return Math.round(base * (1 - jitter + Math.random() * 2 * jitter));
+    }
+
+    function programar() {
+        timer = setTimeout(() => {
+            if (!timer) return;
+            minar();
+            programar();
+        }, espera());
+        if (timer.unref) timer.unref();
+    }
+
     function activar() {
         if (timer) return estado();
-        timer = setInterval(minar, blockTime * 1000);
-        if (timer.unref) timer.unref();
+        timer = true;
+        programar();
         return estado();
     }
 
     function desactivar() {
-        if (timer) clearInterval(timer);
+        if (timer) clearTimeout(timer);
         timer = null;
         return estado();
     }

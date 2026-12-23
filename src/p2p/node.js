@@ -362,6 +362,7 @@ class P2PNode extends EventEmitter {
 
     onStatus(peer, message) {
         peer.height = Number(message.height) || 0;
+        peer.tip = typeof message.tip === 'string' ? message.tip : null;
         try {
             peer.work = BigInt(message.work);
         } catch (error) {
@@ -373,9 +374,19 @@ class P2PNode extends EventEmitter {
         }
     }
 
-    requestChain(peer) {
+    // Con dos mineros, el que va por detrás no debe seguir acuñando sobre su
+    // propia rama: primero adopta la del peer y luego sigue.
+    hayCadenaMejor() {
+        const propio = this.chain.getChainWork();
+        for (const peer of this.peers) {
+            if (peer.ready && peer.work > propio) return true;
+        }
+        return false;
+    }
+
+    requestChain(peer, forzar = false) {
         const now = Date.now();
-        if (now - peer.lastSyncRequest < SYNC_COOLDOWN_MS) return;
+        if (!forzar && now - peer.lastSyncRequest < SYNC_COOLDOWN_MS) return;
         peer.lastSyncRequest = now;
         peer.chainBuffer = [];
         peer.chainSnapshot = null;
@@ -395,9 +406,9 @@ class P2PNode extends EventEmitter {
 
         const respuesta = { type: 'chain', blocks };
 
-        // Solo cuando el otro arranca de cero hace falta el estado: si ya tiene
-        // cadena, pide desde su propia base y el estado le sobra.
-        if (Number(message.from) === 0 && this.chain.baseHeight > 0) {
+        // Se entrega desde la base de una cadena podada: el receptor no puede
+        // recalcular el estado sin la historia previa, así que viaja con ella.
+        if (desde === 0 && this.chain.baseHeight > 0) {
             const snap = this.chain.snapshot();
             respuesta.state = snap.state;
             respuesta.baseHeight = snap.baseHeight;
@@ -411,7 +422,11 @@ class P2PNode extends EventEmitter {
         if (!Array.isArray(message.blocks)) return peer.close('chain mal formado');
 
         peer.chainBuffer = (peer.chainBuffer || []).concat(message.blocks);
-        if (peer.chainBuffer.length > peer.height + 1) return peer.close('cadena más larga que la anunciada');
+        // El tope va sobre el tamaño del mensaje, no sobre la altura anunciada:
+        // esa altura puede haberse quedado vieja justo cuando el peer acuña.
+        if (peer.chainBuffer.length > this.maxBlocksPerMessage * 4) {
+            return peer.close('cadena más larga que la anunciada');
+        }
 
         if (message.state) {
             peer.chainSnapshot = {
@@ -480,6 +495,13 @@ class P2PNode extends EventEmitter {
 
         if (block.index > this.chain.getHeight() + 1) {
             this.requestChain(peer);
+            return;
+        }
+
+        // Bloque competidor a una altura que ya tenemos: hay dos ramas y una
+        // tiene que ceder. Se compara la cadena del peer y decide el desempate.
+        if (block.index <= this.chain.getHeight() && !this.chain.getBlockByHash(block.hash)) {
+            this.requestChain(peer, true);
         }
     }
 
@@ -568,6 +590,7 @@ class P2PNode extends EventEmitter {
 
     mineOnce() {
         if (typeof this.miner !== 'string' || !this.miner) throw new Error('minero no configurado (dirección)');
+        if (this.hayCadenaMejor()) return null;
         const block = this.chain.minePendingTransactions(this.miner);
         this.rememberBlock(block.hash);
         this.broadcast({ type: 'block', block: block.toJSON() });
@@ -575,17 +598,28 @@ class P2PNode extends EventEmitter {
         return block;
     }
 
-    startMining(minerAddress, intervalMs = BLOCK_TIME * 1000) {
+    startMining(minerAddress, intervalMs = BLOCK_TIME * 1000, jitter = 0.2) {
         this.miner = minerAddress;
-        if (this.mineTimer) clearInterval(this.mineTimer);
-        this.mineTimer = setInterval(() => {
-            if (!this.closed) this.mineOnce();
-        }, intervalMs);
+        this.stopMining();
+        this.mineInterval = intervalMs;
+
+        const programar = () => {
+            const espera = Math.round(intervalMs * (1 - jitter + Math.random() * 2 * jitter));
+            this.mineTimer = setTimeout(() => {
+                if (this.closed) return;
+                this.mineOnce();
+                programar();
+            }, espera);
+            if (this.mineTimer.unref) this.mineTimer.unref();
+        };
+
+        this.mineTimer = true;
+        programar();
         return this.mineTimer;
     }
 
     stopMining() {
-        if (this.mineTimer) clearInterval(this.mineTimer);
+        if (this.mineTimer) clearTimeout(this.mineTimer);
         this.mineTimer = null;
     }
 

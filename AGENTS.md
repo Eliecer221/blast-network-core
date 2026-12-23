@@ -94,6 +94,12 @@ al checkpoint es de confianza; el resto se valida entero (enlace, PoW, firmas y
 calendario). El retarget de los primeros `RETARGET_WINDOW` bloques no es
 verificable sin la ventana anterior. Una cadena que no mejora la nuestra se
 ignora en silencio: no se expulsa al peer.
+
+Varios mineros: cada nodo acuña con su propia `--miner`, y el intervalo lleva
+jitter (20 %) para que dos nodos no acuñen siempre a la vez. Si coinciden, el
+bloque competidor fuerza la comparación de cadenas y desempata el hash más bajo
+(`esMejorCadena`), así que la red converge sola; el que va por detrás deja de
+acuñar (`hayCadenaMejor`) hasta adoptar la cadena del otro.
 ## Descubrimiento de peers
 
 - `hello` y `hello_ack` anuncian `listenPort`. Sin ese dato el puerto que se ve

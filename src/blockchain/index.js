@@ -239,6 +239,19 @@ function cumulativeWork(chain) {
     return work;
 }
 
+// ¿Merece reemplazar la nuestra? Más trabajo gana; con el mismo trabajo
+// desempata el hash del último bloque, para que dos mineros que acuñaron a la
+// vez converjan a la misma rama en lugar de quedarse cada uno en la suya.
+function esMejorCadena(recibidos, actual) {
+    const nuevo = cumulativeWork(recibidos);
+    const viejo = cumulativeWork(actual);
+    if (nuevo !== viejo) return nuevo > viejo;
+
+    const tipNuevo = recibidos[recibidos.length - 1].hash;
+    const tipViejo = actual[actual.length - 1].hash;
+    return tipNuevo !== tipViejo && tipNuevo < tipViejo;
+}
+
 // Dificultad exigida al siguiente bloque, derivada de la propia cadena: así
 // todos los nodos calculan lo mismo sin confiar en estado local.
 function nextDifficulty(chain, retarget = true) {
@@ -595,16 +608,19 @@ class Blockchain {
         const recibidos = blocks.map(block => block instanceof Block ? block : Block.fromJSON(block));
         const desdeGenesis = recibidos[0].index === 0;
         const sinHistoria = this.chain.length <= 1;
+        const mismaBase = recibidos[0].hash === this.chain[0].hash;
 
         if (desdeGenesis) {
             if (this.baseHeight > 0) return false;
-            if (recibidos[0].hash !== this.chain[0].hash) return false;
+            if (!mismaBase) return false;
         } else {
-            if (!sinHistoria) return false;
+            // Cadena podada: se adopta si no hay historia propia (checkpoint
+            // inicial) o si comparte nuestra base (reorganización).
+            if (!sinHistoria && !mismaBase) return false;
             if (!snapshot || !snapshot.state) return false;
         }
 
-        if (cumulativeWork(recibidos) <= cumulativeWork(this.chain)) return false;
+        if (!esMejorCadena(recibidos, this.chain)) return false;
         if (!this.isChainConsistent(recibidos)) return false;
 
         if (!desdeGenesis) {
