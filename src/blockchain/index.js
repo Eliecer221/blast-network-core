@@ -556,20 +556,56 @@ class Blockchain {
 
     // Acepta una cadena recibida solo si tiene más trabajo acumulado y es
     // válida de principio a fin. El estado se recalcula, no se confía en él.
-    replaceChain(blocks) {
+    //
+    // Si la cadena de origen está podada empieza en un checkpoint y aquí no hay
+    // historia que perder, se adopta tal cual: el tramo anterior al checkpoint
+    // no se puede comprobar, así que se acepta el estado que lo acompaña. Sin
+    // esto un nodo nuevo no podría entrar nunca en una red podada.
+    replaceChain(blocks, snapshot = null) {
         if (!Array.isArray(blocks) || blocks.length < 2) return false;
-        if (this.baseHeight > 0) return false;
-        if (blocks[0].hash !== this.chain[0].hash) return false;
-        if (cumulativeWork(blocks) <= cumulativeWork(this.chain)) return false;
 
-        const scratch = new Blockchain(this.options);
-        for (let i = 1; i < blocks.length; i++) {
-            const check = scratch.validateBlock(blocks[i], scratch.getLatestBlock());
-            if (!check.valid) return false;
-            scratch.applyBlock(blocks[i]);
+        const recibidos = blocks.map(block => block instanceof Block ? block : Block.fromJSON(block));
+        const desdeGenesis = recibidos[0].index === 0;
+        const sinHistoria = this.chain.length <= 1;
+
+        if (desdeGenesis) {
+            if (this.baseHeight > 0) return false;
+            if (recibidos[0].hash !== this.chain[0].hash) return false;
+        } else {
+            if (!sinHistoria) return false;
+            if (!snapshot || !snapshot.state) return false;
         }
 
-        this.chain = blocks.map(block => block instanceof Block ? block : Block.fromJSON(block));
+        if (cumulativeWork(recibidos) <= cumulativeWork(this.chain)) return false;
+
+        const scratch = new Blockchain(this.options);
+        scratch.chain = [recibidos[0]];
+        scratch.baseHeight = recibidos[0].index;
+
+        // Sin la ventana anterior al checkpoint no se puede recalcular el
+        // retarget: esos primeros bloques se aceptan con su propia dificultad.
+        const sinVentana = RETARGET_WINDOW;
+
+        for (let i = 1; i < recibidos.length; i++) {
+            if (i <= sinVentana) scratch.difficulty = recibidos[i].difficulty;
+            const check = scratch.validateBlock(recibidos[i], scratch.getLatestBlock());
+            if (!check.valid) return false;
+            scratch.applyBlock(recibidos[i]);
+        }
+
+        if (!desdeGenesis) {
+            const cargado = this.restore({
+                baseHeight: recibidos[0].index,
+                baseWork: snapshot.baseWork,
+                state: snapshot.state,
+                blocks: recibidos.map(block => block.toJSON())
+            });
+            if (!cargado) return false;
+            this.dropConfirmedFromMempool();
+            return true;
+        }
+
+        this.chain = recibidos;
         this.recomputeState();
         this.dropConfirmedFromMempool();
         return true;

@@ -381,3 +381,44 @@ describe('transporte WebSocket (para hostings que solo abren el 443)', () => {
         }
     });
 });
+
+describe('entrada de un nodo nuevo a una red podada', () => {
+    test('adopta el checkpoint y el estado que lo acompaña', async () => {
+        const anfitrion = await makeNode();
+        const keys = generateKeyPair();
+        anfitrion.miner = keys.address;
+
+        for (let i = 0; i < 30; i++) anfitrion.mineOnce();
+
+        expect(anfitrion.chain.prune(20)).toBe(true);
+        const base = anfitrion.chain.chain[0].index;
+        expect(base).toBeGreaterThan(0);
+
+        const saldo = anfitrion.chain.getBalance(keys.address);
+        expect(saldo).toBeGreaterThan(0);
+
+        const invitado = await makeNode();
+        invitado.connect('127.0.0.1', anfitrion.port);
+
+        expect(await waitFor(() => invitado.chain.getHeight() === anfitrion.chain.getHeight(), 6000)).toBe(true);
+        expect(invitado.chain.chain[0].index).toBe(base);
+        expect(invitado.chain.getBalance(keys.address)).toBeCloseTo(saldo, 6);
+    });
+
+    test('no acepta un checkpoint si ya tiene historia propia', async () => {
+        const anfitrion = await makeNode();
+        anfitrion.miner = '0x' + '55'.repeat(20);
+        for (let i = 0; i < 30; i++) anfitrion.mineOnce();
+        expect(anfitrion.chain.prune(20)).toBe(true);
+
+        const invitado = await makeNode();
+        for (let i = 0; i < 3; i++) invitado.chain.minePendingTransactions('0x' + '66'.repeat(20));
+
+        const snapshot = anfitrion.chain.snapshot();
+        expect(invitado.chain.replaceChain(anfitrion.chain.chain, {
+            state: snapshot.state,
+            baseHeight: snapshot.baseHeight,
+            baseWork: snapshot.baseWork
+        })).toBe(false);
+    });
+});

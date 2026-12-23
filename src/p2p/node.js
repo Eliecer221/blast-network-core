@@ -378,15 +378,33 @@ class P2PNode extends EventEmitter {
         if (now - peer.lastSyncRequest < SYNC_COOLDOWN_MS) return;
         peer.lastSyncRequest = now;
         peer.chainBuffer = [];
+        peer.chainSnapshot = null;
         peer.send({ type: 'getchain', from: this.chain.baseHeight });
     }
 
+    // El índice del bloque no coincide con su posición cuando la cadena está
+    // podada, así que se resta la base antes de cortar.
     onGetChain(peer, message) {
-        const from = Math.max(this.chain.baseHeight, Number(message.from) || 0);
+        const base = this.chain.chain[0].index;
+        const from = Math.max(base, Number(message.from) || 0);
+        const desde = Math.max(0, from - base);
+
         const blocks = this.chain.chain
-            .slice(from, from + this.maxBlocksPerMessage)
+            .slice(desde, desde + this.maxBlocksPerMessage)
             .map(block => block.toJSON());
-        peer.send({ type: 'chain', blocks });
+
+        const respuesta = { type: 'chain', blocks };
+
+        // Si se entrega desde el principio de una cadena podada, el receptor no
+        // puede recalcular el estado: viaja con el bloque base.
+        if (desde === 0 && this.chain.baseHeight > 0) {
+            const snap = this.chain.snapshot();
+            respuesta.state = snap.state;
+            respuesta.baseHeight = snap.baseHeight;
+            respuesta.baseWork = snap.baseWork;
+        }
+
+        peer.send(respuesta);
     }
 
     onChain(peer, message) {
@@ -394,6 +412,14 @@ class P2PNode extends EventEmitter {
 
         peer.chainBuffer = (peer.chainBuffer || []).concat(message.blocks);
         if (peer.chainBuffer.length > peer.height + 1) return peer.close('cadena más larga que la anunciada');
+
+        if (message.state) {
+            peer.chainSnapshot = {
+                state: message.state,
+                baseHeight: message.baseHeight,
+                baseWork: message.baseWork
+            };
+        }
 
         const last = peer.chainBuffer[peer.chainBuffer.length - 1];
         if (last && last.index + 1 < peer.height) {
@@ -410,14 +436,17 @@ class P2PNode extends EventEmitter {
         }
         peer.chainBuffer = [];
 
-        if (!this.chain.replaceChain(blocks)) {
+        const snapshot = peer.chainSnapshot;
+        peer.chainSnapshot = null;
+
+        if (!this.chain.replaceChain(blocks, snapshot)) {
             return this.ban(peer, 'cadena inválida');
         }
 
         this.syncing = false;
         this.stats.synced += 1;
-        this.log(`sincronizado: altura ${this.chain.chain.length - 1} (${this.chain.getChainWork()})`);
-        this.emit('chain:synced', this.chain.chain.length - 1);
+        this.log(`sincronizado: altura ${this.chain.getHeight()} (${this.chain.getChainWork()})`);
+        this.emit('chain:synced', this.chain.getHeight());
         this.broadcastStatus();
     }
 
