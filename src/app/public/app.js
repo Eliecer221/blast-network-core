@@ -264,7 +264,9 @@ function renderSerieMinado(datos) {
     setText('mina-ficha-reward', `${formatBlast(red.reward)} BLAST`);
     setText('mina-ficha-altura', `#${red.altura.toLocaleString('es-ES')}`);
     setText('mina-ficha-quemado', `${formatBlast(red.quemado)} BLAST`);
-    setText('mina-ficha-suministro', `${formatBlast(red.suministro)} BLAST`);
+    setText('mina-ficha-suministro', datos.proyeccion && datos.proyeccion.maxSupply
+        ? `${formatBlast(red.suministro)} de ${formatBlast(datos.proyeccion.maxSupply)} BLAST`
+        : `${formatBlast(red.suministro)} BLAST`);
     setText('mina-ficha-historial',
         red.desdeBloque === null
             ? 'sin bloques en la ventana'
@@ -336,15 +338,30 @@ function renderProyeccion() {
     setText('proy-semestre', `${formatBlast(blast.semestre * factor)} BLAST`);
     setText('proy-anio', `${formatBlast(blast.anio * factor)} BLAST`);
 
-    setText('proy-halving', bloquesHastaHalving > 0 ? `halving en ${periodo(halvingEnDias)}` : 'halving hecho');
+    const { maxSupply, topeEnDias, suministroRestante } = datos.proyeccion;
+    // Con este ritmo el tope llega antes que el halving: la etiqueta dice lo que
+    // de verdad va a pasar primero.
+    const topePrimero = maxSupply > 0 && topeEnDias < halvingEnDias;
+
+    setText('proy-halving', topePrimero
+        ? `tope en ${periodo(topeEnDias)}`
+        : (bloquesHastaHalving > 0 ? `halving en ${periodo(halvingEnDias)}` : 'halving hecho'));
+
+    setText('proy-tope', maxSupply
+        ? `Tope de ${formatBlast(maxSupply)} BLAST: quedan ${formatBlast(suministroRestante)} y se agotan en ${periodo(topeEnDias)}. `
+            + 'Desde ahí el bloque solo paga comisiones.'
+        : '—');
 
     const reparto = state.proyeccion.mineros === 1
         ? 'tú solo te llevas todos los bloques'
         : `${state.proyeccion.mineros} mineros al mismo ritmo`;
 
     setText('proy-nota',
-        `Nodo ${state.proyeccion.horas} h/día · ${reparto} · el premio baja a ${premioDespuesDelHalving} BLAST con el halving. `
-        + 'No cuenta comisiones: hoy el mempool está vacío.');
+        `Nodo ${state.proyeccion.horas} h/día · ${reparto} · `
+        + (topePrimero
+            ? 'el tope de 42 M llega antes que el halving'
+            : `el premio baja a ${premioDespuesDelHalving} BLAST con el halving`)
+        + ' · no cuenta comisiones: hoy el mempool está vacío.');
 
     pintarChips('proy-horas', 'proy-horas', state.proyeccion.horas);
     pintarChips('proy-mineros', 'proy-mineros', state.proyeccion.mineros);

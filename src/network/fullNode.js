@@ -55,7 +55,7 @@ console.log(`
    • Chain ID:      ${CHAIN_ID}
    • Network:      BLAST Mainnet
    • Block Time:   5 segundos
-   • Emisión:      perpetua (cola 0,5 BLAST/bloque)
+   • Emisión:      12 BLAST/bloque, halving anual, tope 42 M
    • Algorithm:    BlastHash (PoW+PoS)
 
 🌐 CONEXIONES:

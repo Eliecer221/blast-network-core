@@ -355,9 +355,10 @@ describe('proyección de ganancia', () => {
             expect(proyeccion.blast.mes).toBe(6220800);
             expect(proyeccion.blast.semestre).toBe(37843200);
 
-            // El año pasa por el halving: algo más de 12 y menos de 6 BLAST por bloque.
-            expect(proyeccion.blast.anio).toBeGreaterThan(6_200_000 * 12);
-            expect(proyeccion.blast.anio).toBeLessThan(17280 * 365 * 12);
+            // El año no puede pasar del tope de 42 M: el bloque de prueba ya emitió 12.
+            expect(proyeccion.maxSupply).toBe(42_000_000);
+            expect(proyeccion.blast.anio).toBe(42_000_000 - 12);
+            expect(proyeccion.topeEnDias).toBeCloseTo(202.5, 1);
             expect(proyeccion.premioDespuesDelHalving).toBe(6);
             expect(proyeccion.halvingEnDias).toBeGreaterThan(360);
         } finally {

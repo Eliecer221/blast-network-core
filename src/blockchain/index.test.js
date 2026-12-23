@@ -220,7 +220,8 @@ describe('rueda: comisiones, quema y pozo', () => {
         expect(info.totalSupply).toBe(24);
         expect(info.nextBlockReward).toBe(12);
         expect(info.blocksPerYear).toBe(6307200);
-        expect(info.supplyCap).toBeNull();
+        expect(info.supplyCap).toBe(42_000_000);
+        expect(info.remainingSupply).toBe(42_000_000 - 24);
     });
 });
 
@@ -283,5 +284,42 @@ describe('Consulta de bloques con cadena podada', () => {
         expect(chain.getBlockByNumber(latest)).toBe(chain.chain[chain.chain.length - 1]);
         expect(chain.getBlockByNumber(oldest)).toBe(chain.chain[0]);
         expect(chain.chain[latest]).toBeUndefined();
+    });
+});
+
+describe('tope de suministro', () => {
+    test('el último bloque acuña solo lo que falta para los 42 M', () => {
+        const chain = new Blockchain();
+        mine(chain, 1);
+        chain.chainEmitted = TOKENOMICS.maxSupply - 5;
+
+        expect(chain.getBlockReward()).toBe(5);
+
+        const block = chain.minePendingTransactions(MINER);
+        expect(block.transactions.at(-1).emission).toBe(5);
+        expect(chain.getTotalEmitted()).toBe(TOKENOMICS.maxSupply);
+    });
+
+    test('con el tope alcanzado el bloque paga solo comisiones', () => {
+        const chain = new Blockchain();
+        mine(chain, 1);
+        chain.chainEmitted = TOKENOMICS.maxSupply;
+
+        expect(chain.getBlockReward()).toBe(0);
+        expect(chain.getRemainingSupply()).toBe(0);
+
+        const block = chain.minePendingTransactions(MINER);
+        expect(block.transactions.at(-1).emission).toBe(0);
+        expect(chain.getTotalEmitted()).toBe(TOKENOMICS.maxSupply);
+    });
+
+    test('el faucet no puede pasarse del tope', () => {
+        const chain = new Blockchain();
+        chain.chainEmitted = TOKENOMICS.maxSupply - 3;
+        const { address } = generateKeyPair();
+
+        expect(chain.mintFromFaucet(address, 10)).toBe(3);
+        expect(chain.getTotalEmitted()).toBe(TOKENOMICS.maxSupply);
+        expect(() => chain.mintFromFaucet(address, 10)).toThrow('Supply cap reached');
     });
 });

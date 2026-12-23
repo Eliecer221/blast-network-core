@@ -348,7 +348,7 @@ async function showNetworkInfo() {
     console.log('  Decimales:       18');
     console.log(`  Emisión:         ${TOKENOMICS.initialReward} BLAST/bloque → cola ${TOKENOMICS.tailReward}`);
     console.log(`  Halving:         cada ${TOKENOMICS.halvingInterval.toLocaleString('es-ES')} bloques`);
-    console.log('  Suministro:      sin tope (emitido - quemado)\n');
+    console.log(`  Tope:            ${TOKENOMICS.maxSupply.toLocaleString('es-ES')} BLAST (emitido - quemado)\n`);
     
     console.log('📦 Activos soportados:');
     console.log(`   Tokens:         ${Object.keys(SUPPORTED_TOKENS).length}`);

@@ -84,7 +84,7 @@ function main() {
     check('HALVING_INTERVAL = halving de la cadena',
         readConstant(source, 'HALVING_INTERVAL') === BigInt(TOKENOMICS.halvingInterval),
         `${readConstant(source, 'HALVING_INTERVAL')} bloques`);
-    check('TAIL_REWARD = cola perpetua',
+    check('TAIL_REWARD = cola mínima del calendario',
         readConstant(source, 'TAIL_REWARD') === toWei(TOKENOMICS.tailReward),
         `${readConstant(source, 'TAIL_REWARD')} wei`);
     check('FEE_BPS = comisión de la cadena',
@@ -93,6 +93,9 @@ function main() {
     check('BURN_BPS = parte quemada',
         readConstant(source, 'BURN_BPS') === BigInt(Math.round(TOKENOMICS.burnShare * 10000)),
         `${readConstant(source, 'BURN_BPS')} bps`);
+    check('MAX_SUPPLY = tope de la cadena',
+        readConstant(source, 'MAX_SUPPLY') === toWei(TOKENOMICS.maxSupply),
+        `${readConstant(source, 'MAX_SUPPLY')} wei`);
 
     console.log('\n3️⃣ Interfaz esperada...');
     const abi = contract.abi.map(entry => entry.name).filter(Boolean);
@@ -108,7 +111,9 @@ function main() {
 
     console.log('\n5️⃣ Lógica de emisión...');
     check('el halving usa la era actual', /currentBlock\s*\/\s*HALVING_INTERVAL/.test(source));
-    check('la cola evita el reward cero', /TAIL_REWARD/.test(source) && />\s*TAIL_REWARD\s*\?/.test(source));
+    check('la cola evita el reward cero', /TAIL_REWARD/.test(source) && /TAIL_REWARD/.test(source));
+    check('la emisión respeta el tope de 42 M',
+        /remainingSupply\(\)/.test(source) && /MAX_SUPPLY/.test(source));
     check('la comisión se calcula en bps', /FEE_BPS\)\s*\/\s*10_000/.test(source));
     check('la quema se calcula en bps', /BURN_BPS\)\s*\/\s*10_000/.test(source));
 

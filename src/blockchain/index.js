@@ -43,6 +43,9 @@ const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 //   año 6+  0,5 (cola)    →  3,15 M/año para siempre
 const TOKENOMICS = Object.freeze({
     initialReward: 12,
+    // Tope duro del suministro: cuando se alcanza, los bloques solo pagan
+    // comisiones y el faucet deja de acuñar. Es parte del consenso.
+    maxSupply: 42_000_000,
     halvingInterval: 6307200,
     tailReward: 0.5,
     feeRate: 0.01,
@@ -397,13 +400,24 @@ class Blockchain {
 
     // ---------- minado ----------
 
+    // Emisión real de un bloque: el calendario con halvings, recortado por lo
+    // que quede hasta el tope. Cuando el tope llega, el bloque solo paga
+    // comisiones.
+    emissionAt(blockIndex) {
+        return Math.min(blockRewardAt(blockIndex), this.getRemainingSupply());
+    }
+
+    getRemainingSupply() {
+        return Math.max(0, TOKENOMICS.maxSupply - this.getTotalEmitted());
+    }
+
     minePendingTransactions(minerAddress) {
         if (!minerAddress) {
             throw new Error('minerAddress is required');
         }
 
         const index = this.getLatestBlock().index + 1;
-        const emission = blockRewardAt(index);
+        const emission = this.emissionAt(index);
         const included = this.pendingTransactions.slice(0, this.maxTxPerBlock);
         const feePool = included.reduce((sum, tx) => sum + (Number(tx.poolFee) || 0), 0);
         const reward = emission + feePool;
@@ -497,7 +511,7 @@ class Blockchain {
         const rewardTx = rewards[0];
         if (block.transactions[block.transactions.length - 1] !== rewardTx) return fail('el reward debe ir al final');
         if (rewardTx.to !== block.miner) return fail('minero del bloque no coincide con el reward');
-        if (!sameAmount(rewardTx.emission, blockRewardAt(block.index))) return fail('emisión fuera del calendario');
+        if (!sameAmount(rewardTx.emission, this.emissionAt(block.index))) return fail('emisión fuera del calendario');
 
         let fees = 0;
         for (const tx of block.transactions) {
@@ -585,10 +599,14 @@ class Blockchain {
 
     // Emisión del faucet: sale del suministro, no de una wallet del proyecto.
     mintFromFaucet(address, amount) {
-        const value = Number(amount);
-        if (!Number.isFinite(value) || value <= 0) {
+        const pedido = Number(amount);
+        if (!Number.isFinite(pedido) || pedido <= 0) {
             throw new Error('Invalid amount');
         }
+
+        // El faucet acuña del suministro, así que también choca con el tope.
+        const value = Math.min(pedido, this.getRemainingSupply());
+        if (value <= 0) throw new Error('Supply cap reached');
 
         this.creditApp(address, value);
         this.faucetEmitted += value;
@@ -631,7 +649,7 @@ class Blockchain {
     }
 
     getBlockReward() {
-        return blockRewardAt(this.getLatestBlock().index + 1);
+        return this.emissionAt(this.getLatestBlock().index + 1);
     }
 
     getBlockRewardAt(blockIndex) {
@@ -665,8 +683,9 @@ class Blockchain {
             totalSupply: this.getTotalSupply(),
             miningPool: this.getMiningPool(),
             nextBlockReward: this.getBlockReward(),
+            remainingSupply: this.getRemainingSupply(),
             blocksPerYear: Math.round((365 * 24 * 3600) / BLOCK_TIME),
-            supplyCap: null
+            supplyCap: TOKENOMICS.maxSupply
         };
     }
 

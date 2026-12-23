@@ -17,12 +17,15 @@ Definidas en `src/blockchain/index.js` (`TOKENOMICS`) y replicadas en
 - Premine 0: el génesis no asigna saldo a nadie.
 - Bloques de 5 s (17.280/día), máximo 10.000 tx por bloque.
 - Emisión 12 BLAST/bloque, halving cada 6.307.200 bloques (1 año).
-- Cola perpetua de 0,5 BLAST/bloque (nunca llega a 0).
+- Tope duro de 42 M BLAST (`TOKENOMICS.maxSupply`): la emisión se recorta a lo
+  que queda, el último bloque acuña el resto y después solo se cobran comisiones.
+- Cola mínima de 0,5 BLAST/bloque en el calendario. Con el ritmo actual (12
+  BLAST cada 5 s) el tope llega en ~202 días, antes del primer halving.
 - Dificultad: retarget cada 5 bloques, ±1, tope 4 (el PoW compara ceros
   hexadecimales: cada nivel cuesta 16x).
 - Comisión 1 %: 50 % se quema (`totalBurned`), 50 % va al pozo y lo cobra el
   minero del bloque que incluye la transacción.
-- Suministro neto = `totalEmitted - totalBurned`. Sin tope.
+- Suministro neto = `totalEmitted - totalBurned`, con tope duro de 42 M.
 
 Si cambias estas constantes, actualiza también el contrato, los tests, el
 README, `docs/Whitepaper.md` y `config/genesis.json`.
@@ -180,6 +183,13 @@ npm run wallet            # CLI de wallet
   minero, contando los halvings era a era (`acunarEnBloques`), y la app solo
   reparte ese número entre las horas encendidas y los mineros elegidos. Los
   chips de horas y mineros se guardan en `localStorage` (`blast:proyeccion`).
-- Ojo con los números: `TOKENOMICS` no tiene tope duro (`supplyCap: null`), solo
-  halving cada 6.307.200 bloques hasta un mínimo de 0,5 BLAST. A 12 BLAST cada
-  5 s se cruzan los 42 M en ~202 días, mucho antes del primer halving (~365).
+- `TOKENOMICS.maxSupply` (42 M) es un tope duro y forma parte del consenso:
+  `emissionAt()` recorta el calendario a lo que quede (`getRemainingSupply()`) y
+  `validateBlock` exige esa misma emisión, así que un nodo no puede acuñar de
+  más. Al llegar al tope el bloque solo paga comisiones y el faucet responde
+  `Supply cap reached`. `blockRewardAt()` sigue siendo el calendario puro (12 →
+  6 → 3 → 1,5 → 0,75 → cola 0,5) para tests y consultas. A 12 BLAST cada 5 s el
+  tope se alcanza en ~202 días, antes del primer halving (~365), así que el
+  suministro final son 42 M exactos y el halving solo se verá si el ritmo baja.
+- `verify-contract.js` compila `BLASTToken.sol` con solc y compara constantes con
+  `TOKENOMICS`; el contrato también recorta `blockReward()` con `MAX_SUPPLY`.

@@ -18,11 +18,12 @@ BLAST Network is an independent Layer 1 blockchain designed to provide a compreh
 |-----------|-------|
 | **Symbol** | BLAST |
 | **Chain ID** | 8888 |
-| **Supply Model** | Emisión perpetua, sin tope duro |
+| **Supply Model** | Tope duro de 42,000,000 BLAST con halving anual |
 | **Block Time** | 5 Seconds (17,280 blocks/day) |
 | **Initial Reward** | 12 BLAST |
 | **Halving Interval** | 6,307,200 Blocks (1 year) |
-| **Tail Emission** | 0.5 BLAST per block (forever) |
+| **Max Supply** | 42,000,000 BLAST (hard cap) |
+| **Tail Emission** | 0.5 BLAST per block (floor of the schedule, cut by the cap) |
 | **Block Limit** | 10,000 transactions |
 | **Premine** | 0 BLAST |
 | **Transaction Fee** | 1% (50% burned) |
@@ -30,14 +31,16 @@ BLAST Network is an independent Layer 1 blockchain designed to provide a compreh
 ## 3. Tokenomics
 
 BLAST uses a circular ("wheel") model: every block mints new coins and every
-fee destroys a part of them. There is no hard cap and no premine.
+fee destroys a part of them. Emission is capped at 42,000,000 BLAST and there is
+no premine.
 
 - **Net Supply** = `totalEmitted - totalBurned`.
 - **Emission**: 12 BLAST per block, halving every 6,307,200 blocks (one year
   at 5-second blocks) until it reaches a permanent tail of 0.5 BLAST per block
   (never zero).
-- **Schedule**: 75.69M in year 1, 113.53M by year 2, 146.64M by year 5, then
-  3.15M per year forever (2.1% and falling).
+- **Hard cap**: the schedule is cut at 42,000,000 BLAST. At 12 BLAST every 5
+  seconds the cap is reached in ~202 days, well before the first halving, so the
+  last block mints only the remainder and later blocks pay fees alone.
 - **No Premine**: the genesis block allocates nothing; 100% of the supply is
   created by mining.
 - **Equilibrium**: if burned per block equals emitted per block, net supply is

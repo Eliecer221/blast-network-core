@@ -494,7 +494,7 @@ function createMasterWallet() {
     console.log('  • Staking:         ' + FEES.STAKING + '%');
     console.log('  • Bridge:          ' + FEES.BRIDGE + '%');
     console.log('\n🛞 Red BLAST (rueda):');
-    console.log('   Emisión 100 BLAST/bloque → cola 0,6 (perpetua, sin premine)');
+    console.log('   Emisión 12 BLAST/bloque → halving anual, tope 42 M (sin premine)');
     console.log('   Comisión on-chain 1% → 50% se quema / 50% al minero');
     console.log('\n' + '='.repeat(60));
     console.log('\n📦 Activos Soportados:');

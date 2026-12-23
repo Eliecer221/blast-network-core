@@ -2,9 +2,9 @@
 pragma solidity ^0.8.0;
 
 /// @title BLASTToken - modelo de "rueda"
-/// @notice Emisión perpetua acuñada por bloque (nunca desde un pozo finito),
-///         con halving hasta una cola fija y quema del 50% de cada comisión.
-///         Suministro neto = totalEmitted - totalBurned.
+/// @notice Emisión acuñada por bloque (nunca desde un pozo finito), con halving
+///         hasta una cola fija, tope duro de 42 M y quema del 50% de cada
+///         comisión. Suministro neto = totalEmitted - totalBurned.
 contract BLASTToken {
     string public name = "BLAST Network";
     string public symbol = "BLAST";
@@ -15,6 +15,7 @@ contract BLASTToken {
     uint256 public constant INITIAL_REWARD = 12 * 10**18;      // 12 BLAST
     uint256 public constant HALVING_INTERVAL = 6307200;        // bloques por era
     uint256 public constant TAIL_REWARD = 5 * 10**17;          // 0,5 BLAST, perpetuo
+    uint256 public constant MAX_SUPPLY = 42_000_000 * 10**18;  // tope duro
 
     uint256 public constant FEE_BPS = 100;    // 1 % de comisión
     uint256 public constant BURN_BPS = 5000;  // 50 % de la comisión se quema
@@ -41,13 +42,20 @@ contract BLASTToken {
         return totalEmitted - totalBurned;
     }
 
-    /// @notice Emisión del próximo bloque. Nunca cae a cero.
+    /// @notice Lo que falta para llegar al tope de 42 M.
+    function remainingSupply() public view returns (uint256) {
+        return MAX_SUPPLY > totalEmitted ? MAX_SUPPLY - totalEmitted : 0;
+    }
+
+    /// @notice Emisión del próximo bloque: el calendario con halvings, recortado
+    ///         por lo que quede hasta el tope. Al llegar al tope vale 0.
     function blockReward() public view returns (uint256) {
         uint256 era = currentBlock / HALVING_INTERVAL;
-        if (era >= 64) return TAIL_REWARD;
+        uint256 calendario = era >= 64 ? TAIL_REWARD : INITIAL_REWARD >> era;
+        if (calendario < TAIL_REWARD) calendario = TAIL_REWARD;
 
-        uint256 halved = INITIAL_REWARD >> era;
-        return halved > TAIL_REWARD ? halved : TAIL_REWARD;
+        uint256 restante = remainingSupply();
+        return calendario < restante ? calendario : restante;
     }
 
     /// @notice Acuña el reward y paga el pozo de comisiones al minero.

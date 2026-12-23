@@ -661,7 +661,8 @@ server.listen(PORT, () => {
     console.log('----------------------------------------');
     console.log(`Emisión inicial:  ${info.initialReward} BLAST/bloque`);
     console.log(`Halving cada:     ${info.halvingInterval} bloques`);
-    console.log(`Cola perpetua:    ${info.tailReward} BLAST/bloque`);
+    console.log(`Cola mínima:      ${info.tailReward} BLAST/bloque`);
+    console.log(`Tope suministro:  ${info.maxSupply.toLocaleString('es-ES')} BLAST (quedan ${info.remainingSupply.toLocaleString('es-ES')})`);
     console.log(`Comisión:         ${info.feeRate * 100}% (${info.burnShare * 100}% quema)`);
     console.log(`Suministro neto:  ${info.totalSupply} BLAST`);
     console.log('========================================\n');

@@ -9,7 +9,7 @@ function check(label, condition, detail = '') {
 }
 
 function verifyWheel() {
-    console.log('🔍 Verificando el modelo de rueda (emisión perpetua + quema)...\n');
+    console.log('🔍 Verificando el modelo de rueda (emisión con tope + quema)...\n');
     const chain = new Blockchain();
     let ok = true;
 

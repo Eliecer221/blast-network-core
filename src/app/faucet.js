@@ -103,14 +103,24 @@ function createFaucet({ domainsFile, blockchain, config = CONFIG, now = () => Da
             return { ok: false, status: 429, error: 'El faucet ha repartido su cupo de hoy. Vuelve mañana.' };
         }
 
-        const balance = blockchain.mintFromFaucet(objetivo, config.amount);
+        // El faucet acuña del suministro: si el tope de 42 M está cerca, se
+        // entrega solo lo que quede y, si no queda nada, no se acuña.
+        const restante = typeof blockchain.getRemainingSupply === 'function'
+            ? blockchain.getRemainingSupply()
+            : config.amount;
+        if (restante <= 0) {
+            return { ok: false, status: 503, error: 'El suministro llegó a su tope de 42 M: el faucet ya no acuña.' };
+        }
 
-        historial.push({ address: objetivo, ip: ip || null, amount: config.amount, at: new Date(instante).toISOString() });
+        const entrega = Math.min(config.amount, restante);
+        const balance = blockchain.mintFromFaucet(objetivo, entrega);
+
+        historial.push({ address: objetivo, ip: ip || null, amount: entrega, at: new Date(instante).toISOString() });
 
         const recientes = historial.filter((g) => instante - new Date(g.at).getTime() < 7 * DIA);
         writeLedger(file, recientes);
 
-        return { ok: true, status: 200, amount: config.amount, balance, remainingToday: Math.max(0, config.dailyCap - usadoHoy - config.amount) };
+        return { ok: true, status: 200, amount: entrega, balance, remainingToday: Math.max(0, config.dailyCap - usadoHoy - entrega) };
     }
 
     // Entregas ya hechas a una dirección: la pantalla de ganancias las suma.

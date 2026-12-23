@@ -127,3 +127,42 @@ describe('faucet', () => {
         expect(estado.lastGrant.address).toBe('0xabc');
     });
 });
+
+describe('faucet y tope de suministro', () => {
+    // Registro falso que se queda sin suministro: primero quedan 4 BLAST.
+    function registroAlTope(restanteInicial) {
+        const registro = registroFalso();
+        let restante = restanteInicial;
+
+        return {
+            ...registro,
+            getRemainingSupply: () => restante,
+            mintFromFaucet(address, amount) {
+                const entrega = Math.min(amount, restante);
+                restante -= entrega;
+                return registro.mintFromFaucet(address, entrega);
+            }
+        };
+    }
+
+    test('entrega solo lo que queda antes del tope', () => {
+        const blockchain = registroAlTope(4);
+        const { faucet } = nuevoFaucet({ blockchain });
+
+        const resultado = faucet.drip({ address: '0xabc', ip: '1.1.1.1' });
+
+        expect(resultado.ok).toBe(true);
+        expect(resultado.amount).toBe(4);
+        expect(blockchain.getRemainingSupply()).toBe(0);
+    });
+
+    test('con el tope alcanzado el faucet ya no acuña', () => {
+        const { faucet } = nuevoFaucet({ blockchain: registroAlTope(0) });
+
+        const resultado = faucet.drip({ address: '0xabc', ip: '1.1.1.1' });
+
+        expect(resultado.ok).toBe(false);
+        expect(resultado.status).toBe(503);
+        expect(resultado.error).toMatch(/tope de 42 M/);
+    });
+});

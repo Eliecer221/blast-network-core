@@ -60,6 +60,8 @@ function createAppApi({ blockchain, mining }) {
             chainId: info.chainId,
             height,
             supply: info.totalSupply,
+            maxSupply: info.maxSupply,
+            remainingSupply: info.remainingSupply,
             emitted: info.totalEmitted,
             burned: info.totalBurned,
             difficulty: blockchain.difficulty,
@@ -415,21 +417,51 @@ function createAppApi({ blockchain, mining }) {
     // enseña también los parones del minero.
     // Lo que se acuña en los próximos N bloques, contando los halvings: se salta
     // era a era en vez de bloque a bloque para no recorrer millones de índices.
-    function acunarEnBloques(altura, bloques, reward, halvingInterval, tailReward) {
+    function acunarEnBloques(altura, bloques, tokenomia, disponible) {
         const hasta = altura + bloques;
         let suma = 0;
         let indice = altura + 1;
+        let restante = disponible;
 
-        while (indice <= hasta) {
-            const era = Math.floor(indice / halvingInterval);
-            const premio = Math.max(reward / Math.pow(2, era), tailReward);
-            const finEra = Math.min(hasta, (era + 1) * halvingInterval);
+        while (indice <= hasta && restante > 0) {
+            const era = Math.floor(indice / tokenomia.halvingInterval);
+            const premio = Math.max(tokenomia.initialReward / Math.pow(2, era), tokenomia.tailReward);
+            const finEra = Math.min(hasta, (era + 1) * tokenomia.halvingInterval);
+            const acunado = Math.min((finEra - indice + 1) * premio, restante);
 
-            suma += (finEra - indice + 1) * premio;
+            suma += acunado;
+            restante -= acunado;
             indice = finEra + 1;
         }
 
         return suma;
+    }
+
+    // Cuántos bloques hacen falta para agotar lo que queda del tope.
+    function bloquesHastaElTope(altura, tokenomia, disponible) {
+        let restante = disponible;
+        let indice = altura + 1;
+        let bloques = 0;
+
+        while (restante > 0 && bloques < 100_000_000) {
+            const era = Math.floor(indice / tokenomia.halvingInterval);
+            const premio = Math.max(tokenomia.initialReward / Math.pow(2, era), tokenomia.tailReward);
+            const finEra = (era + 1) * tokenomia.halvingInterval;
+            const capacidad = finEra - indice;
+            const necesarios = Math.ceil(restante / premio);
+
+            if (necesarios <= capacidad) {
+                bloques += necesarios;
+                restante = 0;
+            } else {
+                bloques += capacidad;
+                restante -= capacidad * premio;
+            }
+
+            indice = finEra;
+        }
+
+        return bloques;
     }
 
     function proyeccionMinado(altura, tokenomia) {
@@ -441,18 +473,14 @@ function createAppApi({ blockchain, mining }) {
             anio: bloquesDia * 365
         };
 
+        const disponible = Math.max(0, tokenomia.maxSupply - tokenomia.totalEmitted);
         const blast = {};
         for (const [nombre, bloques] of Object.entries(horizontes)) {
-            blast[nombre] = Number(acunarEnBloques(
-                altura,
-                bloques,
-                tokenomia.initialReward,
-                tokenomia.halvingInterval,
-                tokenomia.tailReward
-            ).toFixed(6));
+            blast[nombre] = Number(acunarEnBloques(altura, bloques, tokenomia, disponible).toFixed(6));
         }
 
         const bloquesHastaHalving = Math.max(0, tokenomia.halvingInterval - altura);
+        const bloquesTope = bloquesHastaElTope(altura, tokenomia, disponible);
 
         return {
             bloques: horizontes,
@@ -460,7 +488,11 @@ function createAppApi({ blockchain, mining }) {
             bloquesPorDia: bloquesDia,
             bloquesHastaHalving,
             halvingEnDias: Number((bloquesHastaHalving * tokenomia.blockTime / 86400).toFixed(1)),
-            premioDespuesDelHalving: Math.max(tokenomia.initialReward / 2, tokenomia.tailReward)
+            premioDespuesDelHalving: Math.max(tokenomia.initialReward / 2, tokenomia.tailReward),
+            maxSupply: tokenomia.maxSupply,
+            suministroRestante: disponible,
+            topeEnBloques: bloquesTope,
+            topeEnDias: Number((bloquesTope * tokenomia.blockTime / 86400).toFixed(1))
         };
     }
 

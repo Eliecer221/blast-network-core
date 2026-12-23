@@ -191,3 +191,19 @@ describe('consenso: fork-choice por trabajo acumulado', () => {
         expect(b.isValidChain()).toBe(true);
     });
 });
+
+describe('consenso: tope de suministro', () => {
+    test('rechaza un bloque que acuña más de lo que queda hasta el tope', () => {
+        const chain = new Blockchain({ retarget: false });
+        mine(chain, 2);
+        chain.chainEmitted = TOKENOMICS.maxSupply - 5;
+
+        const valido = buildBlock(chain, [], MINER, { emission: 5, rewardAmount: 5 });
+        expect(chain.validateBlock(valido)).toEqual({ valid: true });
+
+        const inflado = buildBlock(chain, [], MINER, { emission: 12, rewardAmount: 12 });
+        const result = chain.validateBlock(inflado);
+        expect(result.valid).toBe(false);
+        expect(result.reason).toMatch(/emisión/);
+    });
+});
