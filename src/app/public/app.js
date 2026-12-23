@@ -256,14 +256,27 @@ function renderEarnings(datos) {
 }
 
 function prepararRecibir() {
+    const caja = document.getElementById('receive-qr-box');
+
     if (!state.account) {
         setText('receive-address', 'Conecta MetaMask para ver tu dirección.');
-        document.getElementById('receive-qr').removeAttribute('src');
+        caja.hidden = true;
         return;
     }
 
     setText('receive-address', state.account);
+    caja.hidden = false;
     document.getElementById('receive-qr').src = `/api/qr/${state.account}`;
+}
+
+// Sin billetera las pantallas deben explicarlo, no mostrar guiones sueltos.
+function renderSinCuenta() {
+    setText('wallet-earnings', '—');
+    setText('wallet-earnings-detail', 'Conecta tu billetera para ver tus ganancias.');
+    setText('earnings-total', '—');
+    setText('earnings-available', 'Conecta MetaMask para ver tus ganancias.');
+    setText('withdraw-available', '—');
+    setText('withdraw-earnings', 'Conecta MetaMask para retirar.');
 }
 
 function metamaskDeepLink() {
@@ -795,6 +808,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     loadDomains();
+    renderSinCuenta();
     refresh();
     setInterval(refresh, 5000);
 
