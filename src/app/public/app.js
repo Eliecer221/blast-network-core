@@ -71,7 +71,7 @@ function showView(name) {
 
 // Una pantalla por acción, como en MetaMask: se abre encima de la pestaña y se
 // cierra con la flecha o con el gesto de atrás del teléfono.
-function abrirPantalla(nombre) {
+function mostrarPantalla(nombre) {
     const pantalla = document.querySelector(`[data-screen="${nombre}"]`);
     if (!pantalla) return;
 
@@ -79,10 +79,27 @@ function abrirPantalla(nombre) {
         seccion.hidden = seccion !== pantalla;
     });
     document.body.style.overflow = 'hidden';
-    history.pushState({ pantalla: nombre }, '', `#${nombre}`);
 
     if (nombre === 'recibir') prepararRecibir();
     if (nombre === 'ganancias' || nombre === 'retirar') refreshAccount();
+}
+
+function abrirPantalla(nombre) {
+    if (!document.querySelector(`[data-screen="${nombre}"]`)) return;
+
+    mostrarPantalla(nombre);
+    history.pushState({ pantalla: nombre }, '', `#${nombre}`);
+}
+
+// El atrás del móvil, un enlace con #pantalla o una URL editada a mano.
+function pantallaDesdeHash() {
+    const nombre = window.location.hash.replace('#', '');
+
+    if (nombre && document.querySelector(`[data-screen="${nombre}"]`)) {
+        mostrarPantalla(nombre);
+    } else {
+        cerrarPantallas();
+    }
 }
 
 function cerrarPantallas() {
@@ -258,6 +275,9 @@ function renderEarnings(datos) {
 function prepararRecibir() {
     const caja = document.getElementById('receive-qr-box');
 
+    setText('receive-rpc', window.location.origin);
+    setText('receive-explorer', `${window.location.origin}/explorer`);
+
     if (!state.account) {
         setText('receive-address', 'Conecta MetaMask para ver tu dirección.');
         caja.hidden = true;
@@ -267,6 +287,12 @@ function prepararRecibir() {
     setText('receive-address', state.account);
     caja.hidden = false;
     document.getElementById('receive-qr').src = `/api/qr/${state.account}`;
+}
+
+// Una pantalla abierta antes de conectar seguiría diciendo "conecta MetaMask".
+function repintarPantallaVisible() {
+    const visible = [...document.querySelectorAll('[data-screen]')].find(seccion => !seccion.hidden);
+    if (visible) mostrarPantalla(visible.dataset.screen);
 }
 
 // Sin billetera las pantallas deben explicarlo, no mostrar guiones sueltos.
@@ -327,6 +353,7 @@ async function connectWallet() {
 
     state.account = accounts[0];
     document.getElementById('wallet-help').hidden = true;
+    repintarPantallaVisible();
 
     const chainId = await window.ethereum.request({ method: 'eth_chainId' });
     if (chainId !== CHAIN_ID_HEX) {
@@ -765,9 +792,8 @@ document.addEventListener('DOMContentLoaded', () => {
         button.addEventListener('click', () => cerrarPantalla());
     });
 
-    window.addEventListener('popstate', () => {
-        if (!history.state || !history.state.pantalla) cerrarPantallas();
-    });
+    window.addEventListener('popstate', pantallaDesdeHash);
+    window.addEventListener('hashchange', pantallaDesdeHash);
 
     document.getElementById('btn-send-max').addEventListener('click', () => {
         const disponible = Number((state.earnings && state.earnings.available) || state.balance || 0);
@@ -811,7 +837,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const inicial = window.location.hash.replace('#', '');
     if (document.querySelector(`[data-screen="${inicial}"]`)) {
         showView('wallet');
-        abrirPantalla(inicial);
+        mostrarPantalla(inicial);
     }
 
     loadDomains();
@@ -825,6 +851,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 state.account = accounts[0];
                 setText('btn-connect', 'Wallet conectada');
                 refreshAccount();
+                repintarPantallaVisible();
             }
         });
     }
