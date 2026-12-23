@@ -748,6 +748,19 @@
       <!-- ============ RED ============ -->
       <section id="view-red" data-app-view="red" class="flex flex-col gap-gutter-md" hidden>
         <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-3">
+          <h2 class="font-headline text-title-md text-light-on-surface">Tu billetera en BLAST Network</h2>
+          <p class="font-body text-body-sm text-light-on-surface-variant">Cadena 8888, moneda BLAST. Si tu billetera todavía no la tiene, se añade con estos mismos datos.</p>
+          <button type="button" id="btn-switch-chain" class="w-full py-2.5 rounded-md bg-light-primary text-light-on-primary font-body text-label-lg flex items-center justify-center gap-2">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">swap_horiz</span>
+            Cambiar a BLAST Network
+          </button>
+          <button type="button" id="btn-add-chain" class="w-full py-2.5 rounded-md border border-light-primary text-light-primary font-body text-label-lg flex items-center justify-center gap-2">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">add_link</span>
+            Añadir la red a mi billetera
+          </button>
+        </article>
+
+        <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-3">
           <h2 class="font-headline text-title-md text-light-on-surface">Estado del nodo</h2>
           <dl class="grid grid-cols-2 gap-3">
             <div><dt class="font-body text-body-sm text-light-on-surface-variant">Altura</dt><dd id="net-height" class="font-mono text-mono-md tabular-nums">—</dd></div>

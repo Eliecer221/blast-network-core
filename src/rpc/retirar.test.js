@@ -68,3 +68,22 @@ describe('modo retiro', () => {
         expect(datos.errores.join(' ')).toContain('Faltan');
     });
 });
+
+describe('Cambio a BLAST Network desde la interfaz', () => {
+    test('el modo retiro ofrece su botón y pide la red al conectar', async () => {
+        const respuesta = await pedir('/retirar', { headers: { Accept: 'text/html' } });
+
+        expect(respuesta.cuerpo).toContain('id="cambiar-red"');
+        expect(respuesta.cuerpo).toContain('Cambiar a BLAST Network');
+        expect(respuesta.cuerpo).toContain('wallet_addEthereumChain');
+        expect(respuesta.cuerpo).toContain('eth_requestAccounts');
+    });
+
+    test('la app trae botones para cambiar y añadir la red', async () => {
+        const respuesta = await pedir('/', { headers: { Accept: 'text/html' } });
+
+        expect(respuesta.cuerpo).toContain('id="btn-switch-chain"');
+        expect(respuesta.cuerpo).toContain('id="btn-add-chain"');
+        expect(respuesta.cuerpo).toContain('Añadir la red a mi billetera');
+    });
+});

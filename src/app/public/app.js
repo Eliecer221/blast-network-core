@@ -662,6 +662,69 @@ function avisar(texto) {
     avisar.temporizador = setTimeout(() => toast.remove(), 4000);
 }
 
+function datosRed() {
+    return {
+        chainId: CHAIN_ID_HEX,
+        chainName: 'BLAST Network',
+        nativeCurrency: { name: 'BLAST', symbol: 'BLAST', decimals: 18 },
+        rpcUrls: [window.location.origin],
+        blockExplorerUrls: [`${window.location.origin}/explorer`]
+    };
+}
+
+async function agregarRed(proveedor) {
+    await proveedor.request({ method: 'wallet_addEthereumChain', params: [datosRed()] });
+}
+
+// Muchas billeteras contestan 4902 cuando no conocen la cadena; entonces se añade.
+async function cambiarRed(proveedor) {
+    try {
+        await proveedor.request({
+            method: 'wallet_switchEthereumChain',
+            params: [{ chainId: CHAIN_ID_HEX }]
+        });
+        return 'cambiada';
+    } catch (error) {
+        const desconocida = error && (error.code === 4902 || error.code === -32603);
+        if (!desconocida) throw error;
+
+        await agregarRed(proveedor);
+        return 'agregada';
+    }
+}
+
+async function asegurarRed(proveedor) {
+    const chainId = await proveedor.request({ method: 'eth_chainId' });
+    if (chainId === CHAIN_ID_HEX) return 'ya';
+    return cambiarRed(proveedor);
+}
+
+async function accionRed(accion) {
+    const detectada = detectarBilletera();
+
+    if (!detectada) {
+        avisar('No hay billetera en este navegador. Pega tu dirección para consultar.');
+        showWalletHelp();
+        return;
+    }
+
+    try {
+        if (accion === 'agregar') {
+            await agregarRed(detectada.provider);
+            avisar('BLAST Network añadida a tu billetera.');
+        } else {
+            const resultado = await cambiarRed(detectada.provider);
+            avisar(resultado === 'agregada'
+                ? 'BLAST Network añadida y seleccionada.'
+                : 'Ya estás en BLAST Network.');
+        }
+    } catch (error) {
+        avisar(error && error.code === 4001
+            ? `Cancelaste el cambio en ${detectada.nombre}.`
+            : `${detectada.nombre} no cambió de red. Prueba "Añadir la red a mi billetera".`);
+    }
+}
+
 async function connectWallet() {
     const detectada = detectarBilletera();
 
@@ -692,25 +755,10 @@ async function connectWallet() {
     setText('btn-manual-toggle', 'Usar una dirección sin conectar');
     repintarPantallaVisible();
 
-    const chainId = await detectada.provider.request({ method: 'eth_chainId' });
-    if (chainId !== CHAIN_ID_HEX) {
-        try {
-            await detectada.provider.request({
-                method: 'wallet_switchEthereumChain',
-                params: [{ chainId: CHAIN_ID_HEX }]
-            });
-        } catch (error) {
-            await detectada.provider.request({
-                method: 'wallet_addEthereumChain',
-                params: [{
-                    chainId: CHAIN_ID_HEX,
-                    chainName: 'BLAST Network',
-                    nativeCurrency: { name: 'BLAST', symbol: 'BLAST', decimals: 18 },
-                    rpcUrls: [window.location.origin],
-                    blockExplorerUrls: [`${window.location.origin}/explorer`]
-                }]
-            });
-        }
+    try {
+        await asegurarRed(detectada.provider);
+    } catch (error) {
+        avisar('La billetera no cambió de red. Usa los botones de la pestaña Red.');
     }
 
     await refreshAccount();
@@ -1143,6 +1191,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('hub-search-form').addEventListener('submit', runSearch);
     document.getElementById('btn-connect').addEventListener('click', connectWallet);
+    document.getElementById('btn-switch-chain').addEventListener('click', () => accionRed('cambiar'));
+    document.getElementById('btn-add-chain').addEventListener('click', () => accionRed('agregar'));
 
     document.getElementById('btn-mining-toggle').addEventListener('click', async () => {
         const info = state.mining;
